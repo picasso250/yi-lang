@@ -5,12 +5,12 @@
 > **Simple, Transforming, Unchanging.**  
 > 简易（极简实现）· 变易（原生自举）· 不易（字节级不动点）
 
-**A minimal, self-hosting native x86-64 compiler for Windows — no GCC, no LLVM, no external assembler or linker after bootstrap.**
+**A minimal, self-hosting native x86-64 compiler for Windows — zero external tools (no GCC, no LLVM, no NASM, no MSVC, no pip packages). Only Python 3 to hatch the initial seed.**
 
 ```text
-Python stage-0 + NASM  ──▶  yi-seed.exe
-yi-seed.exe            ──▶  gen1/yi.exe  (170 KB, zero external tools)
-gen1/yi.exe            ──▶  gen2/yi.exe  (byte-identical SHA-256)
+Python stage-0 (stdlib only)  ──▶  yi-seed.exe  (~0.5 s)
+yi-seed.exe                   ──▶  gen1/yi.exe  (170 KB, standalone)
+gen1/yi.exe                   ──▶  gen2/yi.exe  (byte-identical SHA-256)
 ```
 
 Once bootstrapped, a single **170 KB** standalone `yi.exe` compiles `.yi` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.10 seconds** to a byte-identical fixed point.
@@ -47,17 +47,16 @@ Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang)
 
 | Component | Files | Lines | Role |
 | --- | --- | ---: | --- |
-| [`stage0/`](stage0/) | 6 `.py` | ~2,494 | Python bootstrap compiler + pure-Python COFF→PE32+ linker (`link.py`) |
-| [`src/`](src/) | 6 `.yi` | ~4,631 | Self-hosted compiler: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
+| [`stage0/`](stage0/) | 7 `.py` | ~2,912 | Pure-Python bootstrap compiler, x64 assembler (`asm.py`) & PE32+ writer (`pe.py`) |
+| [`src/`](src/) | 6 `.yi` | ~4,631 | Self-hosted mirror: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
 | [`runtime/`](runtime/) | 12 `.asm` | ~717 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `yi.exe` |
 
 ## Quick start (Windows x64)
 
 Prerequisites for initial bootstrap only:
-- **Python 3.10+**
-- **NASM** (`nasm.exe` in `tools/nasm.exe`, on `PATH`, or pointed to by `YI_NASM`)
+- **Python 3.10+** (standard library only)
 
-No MSVC, no MinGW/GCC, no Windows SDK, and no `pip` packages are needed.
+No NASM, no MSVC, no MinGW/GCC, no Windows SDK, and no `pip` packages are needed.
 
 ```powershell
 # 1. Bootstrap stage0 -> seed -> gen1 == gen2 (fixed-point check)
@@ -71,7 +70,7 @@ python test.py
 .\hello.exe
 ```
 
-You can copy `build\yi.exe` to any empty folder on Windows x64 and compile programs with **no Python, no NASM, and no runtime directory** — the runtime assembly is embedded inside the compiler executable via `embed()`.
+You can copy `build\yi.exe` to any empty folder on Windows x64 and compile programs with **no Python and no runtime directory** — the runtime assembly is embedded inside the compiler executable via `embed()`.
 
 ### Compiler CLI
 

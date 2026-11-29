@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Bootstrap Yi (易) from Python stage-0 and verify a byte-identical fixed point.
+"""Bootstrap Yi (易) from pure-Python stage-0 and verify a byte-identical fixed point.
 
-Pipeline:
-    stage0 (Python + NASM)  ->  build/seed/yi-seed.exe
+Pipeline (zero external tools — Python 3 stdlib only):
+    stage0 (pure Python)    ->  build/seed/yi-seed.exe
     yi-seed.exe             ->  build/gen1/yi.exe
     gen1/yi.exe             ->  build/gen2/yi.exe
     assert sha256(gen1) == sha256(gen2)
@@ -81,7 +81,7 @@ def bootstrap(clean: bool = False) -> Path:
     gen2 = BUILD / "gen2" / "yi.exe"
     final = BUILD / "yi.exe"
 
-    print("=== [1/3] Stage-0 (Python + NASM) -> seed ===", flush=True)
+    print("=== [1/3] Stage-0 (pure Python) -> seed ===", flush=True)
     t_seed = build_seed(seed)
     print(f"seed: {seed.stat().st_size} bytes  sha256={sha256_file(seed)}  ({t_seed:.3f} s)\n", flush=True)
 

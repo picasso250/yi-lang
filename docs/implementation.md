@@ -3,14 +3,14 @@
 ## Bootstrap chain
 
 ```text
-stage0 (Python + NASM) ──▶ build/seed/yi-seed.exe
+stage0 (pure Python)   ──▶ build/seed/yi-seed.exe
 yi-seed.exe            ──▶ build/gen1/yi.exe
 gen1/yi.exe            ──▶ build/gen2/yi.exe
 assert bytes(gen1) == bytes(gen2)
 ```
 
-- **Stage-0 (`stage0/`)** is a ~2,494-line Python compiler that parses `.yi` files, emits NASM x64 assembly, runs NASM to produce a COFF `.obj`, and links it into a Windows PE32+ executable using its own pure-Python linker (`stage0/link.py`, handling both `REL32` and `ADDR64` relocations). It exists solely to produce the initial `yi-seed.exe`.
-- **Self-hosted compiler (`src/`)** is a ~4,631-line Yi program compiled from 6 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`). After `yi-seed.exe` exists, NASM and Python are no longer involved in compilation.
+- **Stage-0 (`stage0/`)** is a ~2,912-line pure-Python compiler (standard library only, zero external tools) that mirrors the self-hosted pipeline 1-to-1: `lexer.py`, `parser.py`, `codegen.py`, `asm.py` (x86-64 encoder), and `pe.py` (PE32+ writer). It exists solely to produce the initial `yi-seed.exe`.
+- **Self-hosted compiler (`src/`)** is a ~4,631-line Yi program compiled from 6 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`). After `yi-seed.exe` exists, Python is no longer involved in compilation.
 
 ## Self-hosted pipeline
 

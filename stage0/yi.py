@@ -1,27 +1,25 @@
 """
-Yi stage-0 compiler CLI (Python bootstrap compiler).
+Yi stage-0 compiler CLI (pure-Python bootstrap compiler, zero external tools).
 
 Usage:
     python stage0/yi.py <file.yi>
-    python stage0/yi.py --main main.yi main.yi lib.yi
+    python stage0/yi.py --main main.yi -o out.exe main.yi lib.yi
 """
 
 import argparse
-import json
 import os
-import shutil
-import subprocess
 import sys
 import time
 
+from asm import assemble_text
 from ast_nodes import ProgramNode
 from codegen import Emitter
 from lexer import LexError, lex
 from parser import ParseError, Parser
+from pe import pe_write_exe
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
-LINK_PY = os.path.join(SCRIPT_DIR, "link.py")
 BUILD_DIR = os.path.join(REPO_ROOT, "build", "stage0")
 RUNTIME_DIR = os.path.join(REPO_ROOT, "runtime")
 RUNTIME_ASM_FILES = [
@@ -40,29 +38,6 @@ RUNTIME_ASM_FILES = [
 ]
 
 
-def find_nasm():
-    """Locate NASM via YI_NASM, tools/nasm.exe, or PATH."""
-    env_nasm = os.environ.get("YI_NASM")
-    if env_nasm:
-        candidate = os.path.abspath(os.path.expanduser(env_nasm))
-        if os.path.isfile(candidate):
-            return candidate
-        raise RuntimeError(f"YI_NASM points to a missing executable: {candidate}")
-
-    local_nasm = os.path.join(REPO_ROOT, "tools", "nasm.exe")
-    if os.path.isfile(local_nasm):
-        return local_nasm
-
-    from_path = shutil.which("nasm")
-    if from_path:
-        return from_path
-
-    raise RuntimeError(
-        "Missing NASM: place nasm.exe in tools/nasm.exe, install NASM on PATH, "
-        "or set YI_NASM to its executable path."
-    )
-
-
 def _output_paths(input_path, out_dir):
     abs_input = os.path.abspath(input_path)
     try:
@@ -74,7 +49,7 @@ def _output_paths(input_path, out_dir):
     rel_base = os.path.splitext(rel)[0]
     out_base = os.path.join(out_dir, rel_base)
     os.makedirs(os.path.dirname(out_base), exist_ok=True)
-    return out_base + ".asm", out_base + ".obj", out_base + ".exe"
+    return out_base + ".asm", out_base + ".exe"
 
 
 def _parse_file(input_path):
@@ -134,8 +109,7 @@ def _merge_programs(input_paths, main_path):
 
 def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None):
     main_path = main_path or input_paths[0]
-    nasm = find_nasm()
-    asm_path, obj_path, exe_path = _output_paths(main_path, out_dir)
+    asm_path, exe_path = _output_paths(main_path, out_dir)
     if out_exe:
         exe_path = os.path.abspath(out_exe)
         os.makedirs(os.path.dirname(exe_path), exist_ok=True)
@@ -153,27 +127,14 @@ def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None):
     print(f"[2/4] Compiling -> {asm_path} ({time.perf_counter() - stage_start:.3f} s)")
 
     stage_start = time.perf_counter()
-    result = subprocess.run(
-        [nasm, "-f", "win64", asm_path, "-o", obj_path],
-        capture_output=True, text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("NASM error:\n" + result.stderr[:500])
-    print(f"[3/4] Assembling -> {obj_path} ({time.perf_counter() - stage_start:.3f} s)")
+    with open(asm_path, "r", encoding="utf-8") as f:
+        image = assemble_text(f.read())
+    print(f"[3/4] Assembling ({len(image.text)} B .text, {len(image.data)} B .data, {time.perf_counter() - stage_start:.3f} s)")
 
     stage_start = time.perf_counter()
-    manifest_path = os.path.splitext(obj_path)[0] + ".imports.json"
-    with open(manifest_path, "w", encoding="utf-8") as manifest:
-        json.dump({decl.name: decl.library for decl in ast.externs}, manifest)
-    result = subprocess.run(
-        [sys.executable, LINK_PY, obj_path, "-o", exe_path, "--import-map", manifest_path],
-        capture_output=True, text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("Link error:\n" + result.stderr[:500])
-    print(f"[4/4] Linking -> {exe_path} ({time.perf_counter() - stage_start:.3f} s)")
+    size = pe_write_exe(exe_path, image, ast.externs)
+    print(f"[4/4] Writing PE -> {exe_path} ({time.perf_counter() - stage_start:.3f} s)")
 
-    size = os.path.getsize(exe_path)
     print(f"  OK: {exe_path} ({size} bytes, total {time.perf_counter() - total_start:.3f} s)")
     return exe_path
 
@@ -181,7 +142,7 @@ def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None):
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         prog="stage0/yi.py",
-        description="Yi stage-0 Python bootstrap compiler",
+        description="Yi stage-0 pure-Python bootstrap compiler",
     )
     parser.add_argument("inputs", nargs="+", help="input .yi source files")
     parser.add_argument("--main", help="file whose main function is the program entry")

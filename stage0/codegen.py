@@ -125,25 +125,30 @@ class Emitter:
             self._collect_strings_from_block(func.body)
 
         self.emit("section .data")
-        self.emit("    _written dd 0")
-        self.emit("    _heap dq 0")
-        self.emit("    _argv dq 0")
+        self.emit("_written:")
+        self.emit("    dd 0")
+        self.emit("_heap:")
+        self.emit("    dq 0")
+        self.emit("_argv:")
+        self.emit("    dq 0")
         # Emit static string bytes + prebuilt { data, len } descriptors
         for label, text in sorted(self.strings.items(), key=lambda x: x[0]):
             raw = text.encode("ascii")
             bytes_str = ", ".join(str(b) for b in raw)
+            self.emit(f"{label}:")
             if bytes_str:
-                self.emit(f"{label}: db {bytes_str}, 0")
+                self.emit(f"    db {bytes_str}, 0")
             else:
-                self.emit(f"{label}: db 0")
+                self.emit("    db 0")
             self.emit(f"{label}_obj:")
             self.emit(f"    dq {label}")
             self.emit(f"    dq {len(raw)}")
         for label, data in sorted(self.embeds.items(), key=lambda x: x[0]):
+            self.emit(f"{label}:")
             if data:
-                self.emit(f"{label}: db {', '.join(str(byte) for byte in data)}")
+                self.emit(f"    db {', '.join(str(byte) for byte in data)}")
             else:
-                self.emit(f"{label}: db 0")
+                self.emit("    db 0")
         self.emit("")
         self.emit("section .text")
         self.emit("")
