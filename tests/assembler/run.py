@@ -14,7 +14,7 @@ SOURCE = ROOT / "tests" / "assembler" / "reloc.yi"
 
 def main() -> int:
     suffix = "" if sys.platform.startswith("linux") else ".exe"
-    executable = ROOT / "build" / "yi" / f"tests_assembler_reloc.yi{suffix}"
+    executable = ROOT / "build" / "tests" / "bin" / f"tests_assembler_reloc.yi{suffix}"
     executable.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [

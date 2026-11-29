@@ -63,7 +63,7 @@ def output_path(source: Path) -> Path:
     relative = source.resolve().relative_to(ROOT).as_posix()
     safe = relative.replace("/", "_")
     suffix = "" if sys.platform.startswith("linux") else ".exe"
-    return ROOT / "build" / "yi" / f"{safe}{suffix}"
+    return ROOT / "build" / "tests" / "bin" / f"{safe}{suffix}"
 
 
 def run_compiled_case(
