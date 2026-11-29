@@ -1,5 +1,7 @@
 # Yi (易)
 
+[![CI](https://github.com/picasso250/yi-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/picasso250/yi-lang/actions/workflows/ci.yml)
+
 > **Simple, Transforming, Unchanging.**  
 > 简易（极简实现）· 变易（原生自举）· 不易（字节级不动点）
 

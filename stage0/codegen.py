@@ -13,7 +13,7 @@ from ast_nodes import *
 
 class Emitter:
     def __init__(self, out_path):
-        self.out = open(out_path, "w")
+        self.out = open(out_path, "w", encoding="utf-8", newline="\n")
         self.builtins = {"print",
                          "itoa",
                          "str_new", "bytes", "read_file", "write_file",
