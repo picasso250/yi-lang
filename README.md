@@ -1,0 +1,78 @@
+# Epic Bootstrap
+
+**A minimal, self-hosting native x86-64 compiler for Windows — no GCC, no LLVM, no external assembler or linker after bootstrap.**
+
+```text
+Python stage-0 + NASM  ──▶  epic-seed.exe
+epic-seed.exe          ──▶  gen1/epic.exe  (170 KB, zero external tools)
+gen1/epic.exe          ──▶  gen2/epic.exe  (byte-identical SHA-256)
+```
+
+Once bootstrapped, a single **170 KB** standalone `epic.exe` compiles `.ep` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.15 seconds** to a byte-identical fixed point.
+
+## Why this exists
+
+Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang) or shell out to an external assembler and linker. **Epic Bootstrap** keeps the entire native toolchain small enough to read in an afternoon:
+
+| Component | Files | Lines | Role |
+| --- | --- | ---: | --- |
+| [`stage0/`](stage0/) | 6 `.py` | ~2,492 | Python bootstrap compiler + pure-Python COFF→PE32+ linker (`link.py`) |
+| [`src/`](src/) | 6 `.ep` | ~4,636 | Self-hosted compiler: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
+| [`runtime/`](runtime/) | 12 `.asm` | ~716 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `epic.exe` |
+
+## Quick start (Windows x64)
+
+Prerequisites for initial bootstrap only:
+- **Python 3.10+**
+- **NASM** (`nasm.exe` in `tools/nasm.exe`, on `PATH`, or pointed to by `EPIC_NASM`)
+
+No MSVC, no MinGW/GCC, no Windows SDK, and no `pip` packages are needed.
+
+```powershell
+# 1. Bootstrap stage0 -> seed -> gen1 == gen2 (fixed-point check)
+python build.py
+
+# 2. Run all tests (stage0 surface + 56 stage0 e2e + fixed point + self-hosted suites)
+python test.py
+
+# 3. Compile and run an example using the standalone self-hosted compiler
+.\build\epic.exe -o hello.exe examples\00_hello_world.ep
+.\hello.exe
+```
+
+You can copy `build\epic.exe` to any empty folder on Windows x64 and compile programs with **no Python, no NASM, and no runtime directory** — the runtime assembly is embedded inside the compiler executable via `embed()`.
+
+### Compiler CLI
+
+```powershell
+epic.exe [-o output.exe] [--asm output.asm] <main.ep> [extra.ep ...]
+```
+
+- Default output executable is `a.exe`.
+- Generated x64 assembly is handed to the built-in assembler in memory; pass `--asm path.asm` if you want to inspect it on disk.
+- Multiple input files are merged into one compilation unit (first file provides `main`).
+
+## Reading guide (6 files, top to bottom)
+
+Start with [`src/`](src/) to see the complete self-hosted pipeline:
+
+1. [`src/epic.ep`](src/epic.ep) (~144 lines) — CLI driver and multi-file AST merge
+2. [`src/lexer.ep`](src/lexer.ep) (~441 lines) — hand-written ASCII lexer
+3. [`src/parser.ep`](src/parser.ep) (~809 lines) — recursive-descent parser and AST records
+4. [`src/codegen.ep`](src/codegen.ep) (~1,597 lines) — AST to private x64 assembly text + `embed()` runtime
+5. [`src/asm.ep`](src/asm.ep) (~1,159 lines) — x86-64 instruction encoder with hash-interned symbols
+6. [`src/pe.ep`](src/pe.ep) (~486 lines) — deterministic PE32+ executable & import-table writer
+
+## Intentional scope & non-goals
+
+To keep the full native self-hosting chain easy to read and verify, the language is deliberately minimal:
+
+- **Windows x86-64 only** (direct `kernel32.dll` / arbitrary DLL `extern` imports, PE32+ output).
+- **Minimal type system**: `i64`, `u8`, `str`, heap product types (`type Name { ... }`), dynamic arrays (`T[]`), and `void`.
+- **Simple calling & memory model**: up to 4 parameters for Epic functions (arbitrary argument count for `extern` Win32 calls), bump/heap allocation reclaimed at process exit (no GC or `free`).
+- **Whole-program compilation**: no module/import system, no generics, no error recovery.
+
+## Documentation
+
+- [Language reference](docs/language.md) — syntax, types, builtins, `extern` Win32 FFI, and `embed()`
+- [Implementation notes](docs/implementation.md) — pipeline, ABI, memory layout, and bootstrap contract

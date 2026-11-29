@@ -1,0 +1,15 @@
+# EXIT: 65
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+type Data {
+    flag: u8
+    value: i64
+}
+fun main(): void {
+    let d = new Data
+    d.flag = 1
+    d.value = 65
+    if d.flag {
+        ExitProcess(d.value)
+    }
+    ExitProcess(0)
+}

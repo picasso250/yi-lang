@@ -1,0 +1,31 @@
+# EXIT: 0
+# CLEAN: test_os_create.tmp
+extern "kernel32.dll" fun CloseHandle(handle: i64): i64
+extern "kernel32.dll" fun CreateDirectoryA(path: i64, security: i64): i64
+extern "kernel32.dll" fun CreateFileA(path: i64, access: i64, share: i64, security: i64, creation: i64, flags: i64, template: i64): i64
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+extern "kernel32.dll" fun GetFileAttributesA(path: i64): i64
+extern "kernel32.dll" fun GetLastError(): i64
+extern "kernel32.dll" fun GetTickCount64(): i64
+extern "kernel32.dll" fun Sleep(ms: i64): void
+extern "kernel32.dll" fun lstrcmpA(one: i64, two: i64): i64
+extern "kernel32.dll" fun lstrlenA(text: i64): i64
+fun main(): void {
+    let a_text = "abc"
+    let same_text = "same"
+    let dir_path = "build"
+    let file_path = "test_os_create.tmp"
+    Sleep(1)
+    let t = GetTickCount64()
+    let n = lstrlenA(a_text.data)
+    let c = lstrcmpA(same_text.data, same_text.data)
+    let made = CreateDirectoryA(dir_path.data, 0)
+    let mkdir_error = GetLastError()
+    let attrs = GetFileAttributesA(dir_path.data)
+    let h = CreateFileA(file_path.data, 1073741824, 0, 0, 2, 128, 0)
+    if t >= 0 && n == 3 && c == 0 && (made != 0 || mkdir_error == 183) && (attrs & 16) != 0 && h + 1 != 0 {
+        CloseHandle(h)
+        ExitProcess(0)
+    }
+    ExitProcess(1)
+}

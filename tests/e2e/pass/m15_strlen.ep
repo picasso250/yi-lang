@@ -1,0 +1,9 @@
+# EXIT: 0
+# STDOUT: 5
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+fun main(): void {
+    let s = "hello"
+    print(itoa(s.len))
+    print("\n")
+    ExitProcess(0)
+}

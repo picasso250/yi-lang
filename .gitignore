@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.pyc
+tools/nasm.exe
+*.exe
+*.obj
+a.asm

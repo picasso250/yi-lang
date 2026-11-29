@@ -1,0 +1,21 @@
+# EXIT: 0
+# STDOUT: static-ok
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+
+fun main(): void {
+    let a = "static-ok"
+    let b = "static-ok"
+    if a.data != b.data || a.len != 9 {
+        ExitProcess(1)
+    }
+    if a.data[0] != 's' || a.data[8] != 'k' || a.data[9] != 0 {
+        ExitProcess(2)
+    }
+    let e1 = ""
+    let e2 = ""
+    if e1.data != e2.data || e1.len != 0 || e1.data[0] != 0 {
+        ExitProcess(3)
+    }
+    print(a)
+    print("\n")
+}

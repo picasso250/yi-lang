@@ -1,0 +1,12 @@
+# EXIT: 0
+# STDOUT: hiabab
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+fun main(): void {
+    let buf = new u8[]
+    extend(buf, bytes("hi"))
+    print(str_new(buf.data, buf.len))
+    let xs = bytes("ab")
+    extend(xs, xs)
+    print(str_new(xs.data, xs.len))
+    ExitProcess(0)
+}

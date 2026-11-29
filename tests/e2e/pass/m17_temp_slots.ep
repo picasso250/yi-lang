@@ -1,0 +1,16 @@
+# EXIT: 0
+# STDOUT: abcdefghij
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+fun main(): void {
+    print("a")
+    print("b")
+    print("c")
+    print("d")
+    print("e")
+    print("f")
+    print("g")
+    print("h")
+    print("i")
+    print("j")
+    ExitProcess(0)
+}

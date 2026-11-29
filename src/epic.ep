@@ -1,0 +1,144 @@
+#
+# Epic self-hosted compiler driver.
+#
+fun die_driver(msg: str): i64 {
+    print("epic: ")
+    print(msg)
+    print("\n")
+    ExitProcess(1)
+    ret 0
+}
+fun parse_file(path: str): AstProgram {
+    let source_bytes = read_file(path)
+    let src = str_new(source_bytes.data, source_bytes.len)
+    let tokens = lex(src)
+    let p = make_parser_at(tokens, path)
+    ret parse_program(p)
+}
+fun has_main(ast: AstProgram): i64 {
+    let i = 0
+    for i < ast.funcs.len {
+        if ast.funcs.data[i].name == "main" {
+            ret 1
+        }
+        i = i + 1
+    }
+    ret 0
+}
+fun check_duplicate_struct(out: AstProgram, name: str): i64 {
+    let i = 0
+    for i < out.structs.len {
+        if out.structs.data[i].name == name {
+            die_driver("duplicate type")
+        }
+        i = i + 1
+    }
+    ret 0
+}
+fun check_duplicate_func(out: AstProgram, name: str): i64 {
+    let i = 0
+    for i < out.funcs.len {
+        if out.funcs.data[i].name == name {
+            die_driver("duplicate function")
+        }
+        i = i + 1
+    }
+    ret 0
+}
+fun merge_one(out: AstProgram, ast: AstProgram, is_main_file: i64): i64 {
+    let i = 0
+    for i < ast.externs.len {
+        let decl = ast.externs.data[i]
+        let j = 0
+        for j < out.externs.len {
+            if out.externs.data[j].name == decl.name {
+                die_driver("duplicate extern function")
+            }
+            j = j + 1
+        }
+        push(out.externs, decl)
+        i = i + 1
+    }
+    i = 0
+    for i < ast.structs.len {
+        let s = ast.structs.data[i]
+        check_duplicate_struct(out, s.name)
+        push(out.structs, s)
+        i = i + 1
+    }
+    i = 0
+    for i < ast.funcs.len {
+        let f = ast.funcs.data[i]
+        if f.name == "main" && is_main_file == 0 {
+            i = i + 1
+        } else {
+            check_duplicate_func(out, f.name)
+            push(out.funcs, f)
+            i = i + 1
+        }
+    }
+    ret 0
+}
+type DriverOptions {
+    output_path: str
+    asm_path: str
+    inputs: str[]
+}
+fun parse_driver_options(): DriverOptions {
+    let options = new DriverOptions
+    options.output_path = "a.exe"
+    options.asm_path = ""
+    options.inputs = new str[]
+    let i = 1
+    for i < argv.len {
+        let arg = argv.data[i]
+        if arg == "-o" {
+            i = i + 1
+            if i >= argv.len {
+                die_driver("-o requires an output path")
+            }
+            options.output_path = argv.data[i]
+        } else if arg == "--asm" {
+            i = i + 1
+            if i >= argv.len {
+                die_driver("--asm requires an output path")
+            }
+            options.asm_path = argv.data[i]
+        } else {
+            if arg.len > 0 && arg.data[0] == 45 {
+                die_driver("unknown option")
+            }
+            push(options.inputs, arg)
+        }
+        i = i + 1
+    }
+    if options.inputs.len == 0 {
+        die_driver("usage: epic [-o path] [--asm path] <input.ep>...")
+    }
+    ret options
+}
+fun merge_inputs(inputs: str[]): AstProgram {
+    let out = ast_program()
+    let main_ast = parse_file(inputs.data[0])
+    if has_main(main_ast) == 0 {
+        die_driver("main file has no main function")
+    }
+    merge_one(out, main_ast, 1)
+    let i = 1
+    for i < inputs.len {
+        let ast = parse_file(inputs.data[i])
+        merge_one(out, ast, 0)
+        i = i + 1
+    }
+    ret out
+}
+fun main(): void {
+    let options = parse_driver_options()
+    let ast = merge_inputs(options.inputs)
+    let e = make_emitter(options.asm_path)
+    emit_program(e, ast)
+    let image = assemble_text(str_new(e.out_buf.data, e.out_buf.len))
+    pe_write_exe(options.output_path, image, ast.externs)
+    print(options.output_path)
+    print("\n")
+}

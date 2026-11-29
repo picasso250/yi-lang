@@ -1,0 +1,12 @@
+# EXIT: 50
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+type StructPoint {
+    x: i64
+    y: i64
+}
+fun main(): void {
+    let p = new StructPoint
+    p.x = 30
+    p.y = 20
+    ExitProcess(p.x + p.y)
+}

@@ -1,0 +1,62 @@
+# EXIT: 0
+# STDOUT: equal-ok
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+
+fun make_nul_str(last: u8): str {
+    let buf = new u8[3]
+    buf.data[0] = 'a'
+    buf.data[1] = 0
+    buf.data[2] = last
+    ret str_new(buf.data, 3)
+}
+
+fun main(): void {
+    # Empty strings (static and heap)
+    let empty_buf = new u8[0]
+    let empty_heap = str_new(empty_buf.data, 0)
+    if "" != empty_heap {
+        ExitProcess(1)
+    }
+    let eq_empty = "" == empty_heap
+    let ne_empty = "" != "a"
+    if eq_empty != 1 || ne_empty != 1 {
+        ExitProcess(2)
+    }
+
+    # Identical, different, and unequal lengths
+    if "abc" != "abc" || "abc" == "abd" || "ab" == "abc" || "abc" == "ab" {
+        ExitProcess(3)
+    }
+    let v_eq = "hello" == ("he" + "llo")
+    let v_ne = "hello" != ("he" + "llo")
+    if v_eq != 1 || v_ne != 0 {
+        ExitProcess(4)
+    }
+
+    # Embedded NUL bytes (would fail under C-string lstrcmpA)
+    let n1 = make_nul_str('b')
+    let n2 = make_nul_str('b')
+    let n3 = make_nul_str('c')
+    if n1 != n2 {
+        ExitProcess(5)
+    }
+    if n1 == n3 {
+        ExitProcess(6)
+    }
+    if n1 == "a" {
+        ExitProcess(7)
+    }
+    let nul_val_eq = n1 == n3
+    let nul_val_ne = n1 != n3
+    if nul_val_eq != 0 || nul_val_ne != 1 {
+        ExitProcess(8)
+    }
+
+    # Static literal with \0 vs str_new
+    let lit_nul = "a\0b"
+    if lit_nul != n1 || lit_nul == n3 || lit_nul == "a" {
+        ExitProcess(9)
+    }
+
+    print("equal-ok\n")
+}

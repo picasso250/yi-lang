@@ -1,0 +1,12 @@
+# EXIT: 0
+# STDOUT: 99
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+fun main(): void {
+    let xs = new i64[3]
+    xs.data[0] = 99
+    xs.data[1] = 42
+    xs.data[2] = 7
+    print(itoa(xs.data[0]))
+    print("\n")
+    ExitProcess(0)
+}

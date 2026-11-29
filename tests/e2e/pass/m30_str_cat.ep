@@ -1,0 +1,10 @@
+# EXIT: 0
+# STDOUT: hello world
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+fun main(): void {
+    let a = "hello"
+    let b = " "
+    let c = "world"
+    print(a + b + c)
+    ExitProcess(0)
+}

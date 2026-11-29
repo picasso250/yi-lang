@@ -1,0 +1,6 @@
+# EXIT: 1
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+fun main(): void {
+    let value = 1 << (0 - 1)
+    ExitProcess(0)
+}
