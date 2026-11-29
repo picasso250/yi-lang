@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared runner for annotated Epic programs."""
+"""Shared runner for annotated Yi programs."""
 
 import os
 import re
@@ -13,9 +13,9 @@ EXEC_TIMEOUT = 1
 
 
 def compiler_path() -> Path:
-    configured = os.environ.get("EPIC_TEST_COMPILER")
+    configured = os.environ.get("YI_TEST_COMPILER")
     if not configured:
-        raise RuntimeError("EPIC_TEST_COMPILER is not set")
+        raise RuntimeError("YI_TEST_COMPILER is not set")
     compiler = Path(configured).resolve()
     if not compiler.is_file():
         raise RuntimeError(f"test compiler does not exist: {compiler}")
@@ -61,7 +61,7 @@ def clean_test_paths(paths: list[str]) -> None:
 def output_path(source: Path) -> Path:
     relative = source.resolve().relative_to(ROOT).as_posix()
     safe = relative.replace("/", "_")
-    return ROOT / "build" / "epic" / f"{safe}.exe"
+    return ROOT / "build" / "yi" / f"{safe}.exe"
 
 
 def run_compiled_case(

@@ -2,7 +2,7 @@ extern "kernel32.dll" fun CreateFileA(path: i64, access: i64, share: i64, securi
 extern "kernel32.dll" fun CloseHandle(handle: i64): i64
 
 #
-# Epic self-hosted recursive-descent parser.
+# Yi self-hosted recursive-descent parser.
 #
 type AstExpr {
     kind: str

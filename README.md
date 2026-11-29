@@ -1,30 +1,33 @@
-# Epic Bootstrap
+# Yi (易)
+
+> **Simple, Transforming, Unchanging.**  
+> 简易（极简实现）· 变易（原生自举）· 不易（字节级不动点）
 
 **A minimal, self-hosting native x86-64 compiler for Windows — no GCC, no LLVM, no external assembler or linker after bootstrap.**
 
 ```text
-Python stage-0 + NASM  ──▶  epic-seed.exe
-epic-seed.exe          ──▶  gen1/epic.exe  (170 KB, zero external tools)
-gen1/epic.exe          ──▶  gen2/epic.exe  (byte-identical SHA-256)
+Python stage-0 + NASM  ──▶  yi-seed.exe
+yi-seed.exe            ──▶  gen1/yi.exe  (170 KB, zero external tools)
+gen1/yi.exe            ──▶  gen2/yi.exe  (byte-identical SHA-256)
 ```
 
-Once bootstrapped, a single **170 KB** standalone `epic.exe` compiles `.ep` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.15 seconds** to a byte-identical fixed point.
+Once bootstrapped, a single **170 KB** standalone `yi.exe` compiles `.yi` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.15 seconds** to a byte-identical fixed point.
 
 ## Why this exists
 
-Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang) or shell out to an external assembler and linker. **Epic Bootstrap** keeps the entire native toolchain small enough to read in an afternoon:
+Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang) or shell out to an external assembler and linker. **Yi** keeps the entire native toolchain small enough to read in an afternoon:
 
 | Component | Files | Lines | Role |
 | --- | --- | ---: | --- |
 | [`stage0/`](stage0/) | 6 `.py` | ~2,492 | Python bootstrap compiler + pure-Python COFF→PE32+ linker (`link.py`) |
-| [`src/`](src/) | 6 `.ep` | ~4,636 | Self-hosted compiler: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
-| [`runtime/`](runtime/) | 12 `.asm` | ~716 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `epic.exe` |
+| [`src/`](src/) | 6 `.yi` | ~4,636 | Self-hosted compiler: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
+| [`runtime/`](runtime/) | 12 `.asm` | ~716 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `yi.exe` |
 
 ## Quick start (Windows x64)
 
 Prerequisites for initial bootstrap only:
 - **Python 3.10+**
-- **NASM** (`nasm.exe` in `tools/nasm.exe`, on `PATH`, or pointed to by `EPIC_NASM`)
+- **NASM** (`nasm.exe` in `tools/nasm.exe`, on `PATH`, or pointed to by `YI_NASM`)
 
 No MSVC, no MinGW/GCC, no Windows SDK, and no `pip` packages are needed.
 
@@ -36,16 +39,16 @@ python build.py
 python test.py
 
 # 3. Compile and run an example using the standalone self-hosted compiler
-.\build\epic.exe -o hello.exe examples\00_hello_world.ep
+.\build\yi.exe -o hello.exe examples\00_hello_world.yi
 .\hello.exe
 ```
 
-You can copy `build\epic.exe` to any empty folder on Windows x64 and compile programs with **no Python, no NASM, and no runtime directory** — the runtime assembly is embedded inside the compiler executable via `embed()`.
+You can copy `build\yi.exe` to any empty folder on Windows x64 and compile programs with **no Python, no NASM, and no runtime directory** — the runtime assembly is embedded inside the compiler executable via `embed()`.
 
 ### Compiler CLI
 
 ```powershell
-epic.exe [-o output.exe] [--asm output.asm] <main.ep> [extra.ep ...]
+yi.exe [-o output.exe] [--asm output.asm] <main.yi> [extra.yi ...]
 ```
 
 - Default output executable is `a.exe`.
@@ -56,12 +59,12 @@ epic.exe [-o output.exe] [--asm output.asm] <main.ep> [extra.ep ...]
 
 Start with [`src/`](src/) to see the complete self-hosted pipeline:
 
-1. [`src/epic.ep`](src/epic.ep) (~144 lines) — CLI driver and multi-file AST merge
-2. [`src/lexer.ep`](src/lexer.ep) (~441 lines) — hand-written ASCII lexer
-3. [`src/parser.ep`](src/parser.ep) (~809 lines) — recursive-descent parser and AST records
-4. [`src/codegen.ep`](src/codegen.ep) (~1,597 lines) — AST to private x64 assembly text + `embed()` runtime
-5. [`src/asm.ep`](src/asm.ep) (~1,159 lines) — x86-64 instruction encoder with hash-interned symbols
-6. [`src/pe.ep`](src/pe.ep) (~486 lines) — deterministic PE32+ executable & import-table writer
+1. [`src/yi.yi`](src/yi.yi) (~144 lines) — CLI driver and multi-file AST merge
+2. [`src/lexer.yi`](src/lexer.yi) (~441 lines) — hand-written ASCII lexer
+3. [`src/parser.yi`](src/parser.yi) (~809 lines) — recursive-descent parser and AST records
+4. [`src/codegen.yi`](src/codegen.yi) (~1,597 lines) — AST to private x64 assembly text + `embed()` runtime
+5. [`src/asm.yi`](src/asm.yi) (~1,159 lines) — x86-64 instruction encoder with hash-interned symbols
+6. [`src/pe.yi`](src/pe.yi) (~486 lines) — deterministic PE32+ executable & import-table writer
 
 ## Intentional scope & non-goals
 
@@ -69,7 +72,7 @@ To keep the full native self-hosting chain easy to read and verify, the language
 
 - **Windows x86-64 only** (direct `kernel32.dll` / arbitrary DLL `extern` imports, PE32+ output).
 - **Minimal type system**: `i64`, `u8`, `str`, heap product types (`type Name { ... }`), dynamic arrays (`T[]`), and `void`.
-- **Simple calling & memory model**: up to 4 parameters for Epic functions (arbitrary argument count for `extern` Win32 calls), bump/heap allocation reclaimed at process exit (no GC or `free`).
+- **Simple calling & memory model**: up to 4 parameters for Yi functions (arbitrary argument count for `extern` Win32 calls), heap allocation reclaimed at process exit (no GC or `free`).
 - **Whole-program compilation**: no module/import system, no generics, no error recovery.
 
 ## Documentation

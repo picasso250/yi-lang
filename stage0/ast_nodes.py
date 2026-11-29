@@ -1,5 +1,5 @@
 """
-Epic stage-0 — AST node definitions
+Yi stage-0 — AST node definitions
 Each node is a dataclass; no "kind" field, type is the class itself.
 """
 

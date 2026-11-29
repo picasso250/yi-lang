@@ -1,5 +1,5 @@
 """
-Epic stage-0 — recursive-descent parser
+Yi stage-0 — recursive-descent parser
 Consumes tokens from lexer, produces AST dataclass nodes.
 """
 

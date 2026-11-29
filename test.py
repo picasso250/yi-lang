@@ -11,7 +11,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent
-COMPILER = ROOT / "build" / "epic.exe"
+COMPILER = ROOT / "build" / "yi.exe"
 SELF_HOSTED_SUITES = ("self_contained", "examples", "e2e", "assembler")
 
 
@@ -24,7 +24,7 @@ def run_step(title: str, command: list[str], env: dict[str, str] | None = None) 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-build", action="store_true",
-                        help="Skip bootstrap build and reuse existing build/epic.exe")
+                        help="Skip bootstrap build and reuse existing build/yi.exe")
     parser.add_argument("--skip-stage0", action="store_true",
                         help="Skip Python stage-0 unit/e2e tests")
     args = parser.parse_args()
@@ -47,7 +47,7 @@ def main() -> int:
         return 1
 
     env = os.environ.copy()
-    env["EPIC_TEST_COMPILER"] = str(COMPILER)
+    env["YI_TEST_COMPILER"] = str(COMPILER)
 
     for suite in SELF_HOSTED_SUITES:
         if not run_step(f"self-hosted: {suite}", [sys.executable, str(ROOT / "tests" / suite / "run.py")], env=env):

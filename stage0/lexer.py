@@ -1,6 +1,6 @@
 """
-Epic stage-0 — lexer
-Tokenizes .ep source into a list of (kind, value, line) tuples.
+Yi stage-0 — lexer
+Tokenizes .yi source into a list of (kind, value, line) tuples.
 """
 
 import re

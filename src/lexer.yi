@@ -1,5 +1,5 @@
 #
-# Epic self-hosted lexer.
+# Yi self-hosted lexer.
 #
 type Token {
     kind: str

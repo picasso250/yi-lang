@@ -1,8 +1,8 @@
 extern "kernel32.dll" fun ExitProcess(code: i64): void
 
 #
-# Epic's private NASM-subset assembler. It accepts only code emitted by
-# codegen.ep and runtime/*.asm.
+# Yi's private NASM-subset assembler. It accepts only code emitted by
+# codegen.yi and runtime/*.asm.
 #
 type AsmSymbol {
     name: str

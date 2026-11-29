@@ -7,12 +7,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = Path(os.environ["EPIC_TEST_COMPILER"])
-SOURCE = ROOT / "tests" / "assembler" / "reloc.ep"
+COMPILER = Path(os.environ["YI_TEST_COMPILER"])
+SOURCE = ROOT / "tests" / "assembler" / "reloc.yi"
 
 
 def main() -> int:
-    executable = ROOT / "build" / "epic" / "tests_assembler_reloc.ep.exe"
+    executable = ROOT / "build" / "yi" / "tests_assembler_reloc.yi.exe"
     executable.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [
@@ -20,7 +20,7 @@ def main() -> int:
             "-o",
             str(executable),
             str(SOURCE.relative_to(ROOT)),
-            "src/asm.ep",
+            "src/asm.yi",
         ],
         cwd=ROOT,
         capture_output=True,

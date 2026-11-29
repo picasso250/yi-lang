@@ -1,5 +1,5 @@
 #
-# Epic self-hosted x64 code generator.
+# Yi self-hosted x64 code generator.
 #
 type Local {
     name: str

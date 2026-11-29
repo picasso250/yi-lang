@@ -1,9 +1,9 @@
 # EXIT: 0
-# STDOUT: epic/lang
+# STDOUT: yi/lang
 extern "kernel32.dll" fun ExitProcess(code: i64): void
 fun main(): void {
-    let s = "xxepic/langyy"
-    let mid = str_slice(s, 2, 11)
+    let s = "xxyi/langyy"
+    let mid = str_slice(s, 2, 9)
     let empty = str_slice(s, 0, 0)
     print(mid + empty)
     ExitProcess(0)

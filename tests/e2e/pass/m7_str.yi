@@ -1,9 +1,9 @@
 # EXIT: 0
-# STDOUT: Hello, Epic!
+# STDOUT: Hello, Yi!
 # STDOUT: 42
 extern "kernel32.dll" fun ExitProcess(code: i64): void
 fun main(): void {
-    print("Hello, Epic!")
+    print("Hello, Yi!")
     print("\n")
     print(itoa(42))
     print("\n")

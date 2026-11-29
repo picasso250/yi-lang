@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Intent tests for the Epic stage-0 declaration surface."""
+"""Intent tests for the Yi stage-0 declaration surface."""
 
 from pathlib import Path
 import tempfile
@@ -54,7 +54,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        source = root / "main.ep"
+        source = root / "main.yi"
         resource = root / "asset.bin"
         resource.write_bytes(b"A\x00B")
         program = Parser(

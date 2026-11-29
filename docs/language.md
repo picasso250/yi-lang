@@ -1,16 +1,16 @@
-# Epic Language Reference
+# Yi Language Reference
 
-Epic is a small C-like systems language designed to be just expressive enough to host a complete native Windows x64 compiler (lexer, parser, codegen, assembler, and PE writer) while remaining easy to read and bootstrap.
+Yi (易) is a small C-like systems language designed to be just expressive enough to host a complete native Windows x64 compiler (lexer, parser, codegen, assembler, and PE writer) while remaining easy to read and bootstrap.
 
 ## Core conventions
 
-- Source files use the `.ep` extension.
+- Source files use the `.yi` extension.
 - Blocks use `{}` and statements terminate at newlines (no semicolons).
 - `if` and `for` conditions do not require parentheses.
 - `let` infers its type from its initializer (`let x = expr`) or defaults to `i64` (`let x`).
 - All non-parameter local variables are zero-initialized once at function entry (`0` for `i64`/`u8`, null reference for `str`/product/`T[]`). Explicit `let x = expr` initializers run at their source position; loops do not implicitly re-zero locals.
 - Function parameters, return types, and product fields use explicit types.
-- Epic functions take at most 4 parameters; `extern` Win32 functions support arbitrary argument counts.
+- Yi functions take at most 4 parameters; `extern` Win32 functions support arbitrary argument counts.
 - Memory is allocated from the Windows process heap and reclaimed at process exit.
 
 ## Program model & multi-file compilation
@@ -18,7 +18,7 @@ Epic is a small C-like systems language designed to be just expressive enough to
 A program is a flat collection of top-level `extern`, `type`, and `fun` declarations:
 
 ```powershell
-epic.exe [-o output.exe] [--asm output.asm] main.ep lib.ep ...
+yi.exe [-o output.exe] [--asm output.asm] main.yi lib.yi ...
 ```
 
 - All input files are merged into one global namespace (whole-program merge, not a module system).
@@ -32,7 +32,7 @@ epic.exe [-o output.exe] [--asm output.asm] main.ep lib.ep ...
 | --- | --- |
 | `i64` | Signed 64-bit integer |
 | `u8` | Unsigned byte storage; reads zero-extend to `i64` |
-| `str` | Immutable heap byte string (reference semantics) |
+| `str` | Immutable heap or static byte string (reference semantics) |
 | `Name` | Heap-allocated product reference (`type Name { ... }`) |
 | `T[]` | Heap-allocated dynamic array (reference semantics) |
 | `void` | Function return type only |
@@ -65,7 +65,7 @@ String literals are ASCII-only, pre-allocated statically in the executable (no r
 
 ## Functions & control flow
 
-```epic
+```yi
 fun add(a: i64, b: i64): i64 {
     ret a + b
 }
@@ -92,7 +92,7 @@ fun main(): void {
 
 ## Product types
 
-```epic
+```yi
 type Token {
     kind: str
     line: i64
@@ -110,7 +110,7 @@ type Token {
 
 ## Windows DLL imports (`extern`)
 
-```epic
+```yi
 extern "kernel32.dll" fun ExitProcess(code: i64): void
 extern "kernel32.dll" fun Sleep(ms: i64): void
 
@@ -139,4 +139,4 @@ fun main(): void {
 | `extend(dst: u8[], src: u8[]): void` | Appends all bytes from `src` to `dst` (supports self-extension) |
 | `embed("path"): u8[]` | Embeds raw file bytes at compile time; returns a fresh mutable `u8[]` at runtime |
 
-Relative paths in `embed("...")` resolve relative to the `.ep` file containing the call. Missing files are compile errors.
+Relative paths in `embed("...")` resolve relative to the `.yi` file containing the call. Missing files are compile errors.

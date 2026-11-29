@@ -1,5 +1,5 @@
 """
-Epic stage-0 — Emitter: AST dataclass nodes -> NASM x64 assembly
+Yi stage-0 — Emitter: AST dataclass nodes -> NASM x64 assembly
 """
 
 import dataclasses

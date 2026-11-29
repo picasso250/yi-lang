@@ -12,8 +12,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-STAGE0 = ROOT / "stage0" / "epic.py"
-BUNDLE_SOURCE = ROOT / "build" / "tests" / "stage0_bundle.ep"
+STAGE0 = ROOT / "stage0" / "yi.py"
+BUNDLE_SOURCE = ROOT / "build" / "tests" / "stage0_bundle.yi"
 BUNDLE_EXE = ROOT / "build" / "tests" / "stage0_bundle.exe"
 MAIN_PATTERN = re.compile(r"^fun main(?=\s*\()", re.MULTILINE)
 DECL_PATTERN = re.compile(r"^(?:fun|type)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
@@ -31,7 +31,7 @@ def cases() -> list[tuple[str, Path]]:
         ("examples", ROOT / "examples"),
         ("e2e", ROOT / "tests" / "e2e" / "pass"),
     ):
-        found.extend((suite, path) for path in sorted(directory.glob("*.ep")))
+        found.extend((suite, path) for path in sorted(directory.glob("*.yi")))
     return found
 
 

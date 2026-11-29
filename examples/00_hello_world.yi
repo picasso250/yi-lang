@@ -1,0 +1,5 @@
+# EXIT: 0
+# STDOUT: Hello, Yi!
+fun main(): void {
+    print("Hello, Yi!\n")
+}

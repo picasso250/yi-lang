@@ -1,9 +1,9 @@
 """
-Epic stage-0 compiler CLI (Python bootstrap compiler).
+Yi stage-0 compiler CLI (Python bootstrap compiler).
 
 Usage:
-    python stage0/epic.py <file.ep>
-    python stage0/epic.py --main main.ep main.ep lib.ep
+    python stage0/yi.py <file.yi>
+    python stage0/yi.py --main main.yi main.yi lib.yi
 """
 
 import argparse
@@ -41,13 +41,13 @@ RUNTIME_ASM_FILES = [
 
 
 def find_nasm():
-    """Locate NASM via EPIC_NASM, tools/nasm.exe, or PATH."""
-    env_nasm = os.environ.get("EPIC_NASM")
+    """Locate NASM via YI_NASM, tools/nasm.exe, or PATH."""
+    env_nasm = os.environ.get("YI_NASM")
     if env_nasm:
         candidate = os.path.abspath(os.path.expanduser(env_nasm))
         if os.path.isfile(candidate):
             return candidate
-        raise RuntimeError(f"EPIC_NASM points to a missing executable: {candidate}")
+        raise RuntimeError(f"YI_NASM points to a missing executable: {candidate}")
 
     local_nasm = os.path.join(REPO_ROOT, "tools", "nasm.exe")
     if os.path.isfile(local_nasm):
@@ -59,7 +59,7 @@ def find_nasm():
 
     raise RuntimeError(
         "Missing NASM: place nasm.exe in tools/nasm.exe, install NASM on PATH, "
-        "or set EPIC_NASM to its executable path."
+        "or set YI_NASM to its executable path."
     )
 
 
@@ -180,10 +180,10 @@ def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        prog="stage0/epic.py",
-        description="Epic stage-0 Python bootstrap compiler",
+        prog="stage0/yi.py",
+        description="Yi stage-0 Python bootstrap compiler",
     )
-    parser.add_argument("inputs", nargs="+", help="input .ep source files")
+    parser.add_argument("inputs", nargs="+", help="input .yi source files")
     parser.add_argument("--main", help="file whose main function is the program entry")
     parser.add_argument("-o", "--output", help="output executable path")
     parser.add_argument("--out-dir", default=BUILD_DIR,

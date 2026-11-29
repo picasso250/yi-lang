@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run the public Epic examples."""
+"""Compile and run the public Yi examples."""
 
 import subprocess
 import sys
@@ -8,16 +8,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
-import ep_runner
+import yi_runner
 
 
 def main() -> int:
-    cases = sorted((ROOT / "examples").glob("*.ep"))
+    cases = sorted((ROOT / "examples").glob("*.yi"))
     failed = 0
     print(f"Running {len(cases)} examples...\n")
     for source in cases:
         try:
-            ok, detail = ep_runner.run_case(source)
+            ok, detail = yi_runner.run_case(source)
         except subprocess.TimeoutExpired:
             ok, detail = False, "TIMEOUT"
         except Exception as error:

@@ -1,8 +1,8 @@
 #
-# Epic self-hosted compiler driver.
+# Yi self-hosted compiler driver.
 #
 fun die_driver(msg: str): i64 {
-    print("epic: ")
+    print("yi: ")
     print(msg)
     print("\n")
     ExitProcess(1)
@@ -113,7 +113,7 @@ fun parse_driver_options(): DriverOptions {
         i = i + 1
     }
     if options.inputs.len == 0 {
-        die_driver("usage: epic [-o path] [--asm path] <input.ep>...")
+        die_driver("usage: yi [-o path] [--asm path] <input.yi>...")
     }
     ret options
 }

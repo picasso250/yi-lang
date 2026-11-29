@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the Epic end-to-end tests once, then run each case in isolation."""
+"""Compile the Yi end-to-end tests once, then run each case in isolation."""
 
 import re
 import subprocess
@@ -10,9 +10,9 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import ep_runner
+import yi_runner
 
-BUNDLE_SOURCE = ROOT / "build" / "tests" / "e2e_bundle.ep"
+BUNDLE_SOURCE = ROOT / "build" / "tests" / "e2e_bundle.yi"
 MAIN_PATTERN = re.compile(r"^fun main(?=\s*\()", re.MULTILINE)
 DECL_PATTERN = re.compile(r"^(?:fun|type)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 EXTERN_PATTERN = re.compile(r'^extern "[^"\n]+" fun [A-Za-z_][A-Za-z0-9_]*\([^\n]*\): [A-Za-z_][A-Za-z0-9_]*(?:\[\])?$', re.MULTILINE)
@@ -78,10 +78,10 @@ def write_bundle(cases: list[Path]) -> None:
 def compile_bundle(cases: list[Path]) -> Path:
     write_bundle(cases)
     relative = BUNDLE_SOURCE.relative_to(ROOT)
-    executable = ep_runner.output_path(BUNDLE_SOURCE)
+    executable = yi_runner.output_path(BUNDLE_SOURCE)
     executable.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        [str(ep_runner.compiler_path()), "-o", str(executable), str(relative)],
+        [str(yi_runner.compiler_path()), "-o", str(executable), str(relative)],
         capture_output=True,
         text=True,
         cwd=ROOT,
@@ -95,7 +95,7 @@ def compile_bundle(cases: list[Path]) -> Path:
 
 
 def main() -> int:
-    cases = sorted((Path(__file__).parent / "pass").glob("*.ep"))
+    cases = sorted((Path(__file__).parent / "pass").glob("*.yi"))
     try:
         executable = compile_bundle(cases)
     except Exception as error:
@@ -106,7 +106,7 @@ def main() -> int:
     print(f"Running {len(cases)} end-to-end tests via {executable.name} ({executable.stat().st_size} bytes)...\n")
     for source in cases:
         try:
-            ok, detail = ep_runner.run_compiled_case(
+            ok, detail = yi_runner.run_compiled_case(
                 source,
                 executable,
                 (source.stem,),

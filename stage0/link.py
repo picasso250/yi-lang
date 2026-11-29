@@ -1,5 +1,5 @@
 """
-Epic minimal PE linker. Takes NASM .obj (COFF), produces .exe.
+Yi minimal PE linker. Takes NASM .obj (COFF), produces .exe.
 Handles REL32 for both imports and section-relative references.
 """
 

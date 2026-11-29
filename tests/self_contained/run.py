@@ -11,7 +11,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import ep_runner
+import yi_runner
 
 
 PROGRAM = """extern "kernel32.dll" fun ExitProcess(code: i64): void
@@ -40,16 +40,16 @@ def compile_program(compiler: Path, isolated: Path, *args: str) -> subprocess.Co
 def main() -> int:
     with tempfile.TemporaryDirectory() as temp:
         isolated = Path(temp)
-        compiler = isolated / "epic.exe"
-        shutil.copy2(ep_runner.compiler_path(), compiler)
+        compiler = isolated / "yi.exe"
+        shutil.copy2(yi_runner.compiler_path(), compiler)
 
         source_dir = isolated / "src"
         source_dir.mkdir()
-        (source_dir / "main.ep").write_text(PROGRAM, encoding="utf-8")
-        shutil.copy2(ROOT / "src" / "codegen.ep", source_dir / "asset.bin")
+        (source_dir / "main.yi").write_text(PROGRAM, encoding="utf-8")
+        shutil.copy2(ROOT / "src" / "codegen.yi", source_dir / "asset.bin")
 
         # Default compile produces a.exe in memory without leaving a.asm behind.
-        result = compile_program(compiler, isolated, "src/main.ep")
+        result = compile_program(compiler, isolated, "src/main.yi")
         if result.returncode != 0:
             print(f"  FAIL  isolated compiler failed:\n{result.stdout}\n{result.stderr[-1000:]}")
             return 1
@@ -71,7 +71,7 @@ def main() -> int:
         # Optional --asm dumps the generated assembly text.
         custom = isolated / "custom.exe"
         asm_out = isolated / "custom.asm"
-        result = compile_program(compiler, isolated, "-o", str(custom), "--asm", str(asm_out), "src/main.ep")
+        result = compile_program(compiler, isolated, "-o", str(custom), "--asm", str(asm_out), "src/main.yi")
         if result.returncode != 0 or not custom.is_file() or not asm_out.is_file():
             print("  FAIL  -o / --asm did not produce the requested outputs")
             return 1
@@ -87,24 +87,24 @@ def main() -> int:
                 return 1
 
         # Legacy os.* method calls must be rejected.
-        (source_dir / "deprecated_os.ep").write_text(
+        (source_dir / "deprecated_os.yi").write_text(
             "fun main(): void {\n    os.Sleep(1)\n}\n", encoding="utf-8"
         )
-        result = compile_program(compiler, isolated, "src/deprecated_os.ep")
+        result = compile_program(compiler, isolated, "src/deprecated_os.yi")
         if result.returncode == 0 or "method calls are not supported" not in result.stdout:
             print(f"  FAIL  legacy os.* call was accepted or rejected incorrectly: {result.stdout}")
             return 1
 
         # A missing embed must be an error, not silently become an empty byte array.
-        (source_dir / "missing_embed.ep").write_text(
+        (source_dir / "missing_embed.yi").write_text(
             """fun main(): void {
-    let content = embed("epic-missing-embed-never-create.bin")
+    let content = embed("yi-missing-embed-never-create.bin")
 }
 """,
             encoding="utf-8",
         )
-        result = compile_program(compiler, isolated, "src/missing_embed.ep")
-        if result.returncode == 0 or "embed file not found: epic-missing-embed-never-create.bin" not in result.stdout:
+        result = compile_program(compiler, isolated, "src/missing_embed.yi")
+        if result.returncode == 0 or "embed file not found: yi-missing-embed-never-create.bin" not in result.stdout:
             print(f"  FAIL  missing embed was not rejected: {result.stdout} {result.stderr}")
             return 1
 
