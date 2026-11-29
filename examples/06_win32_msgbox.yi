@@ -1,0 +1,12 @@
+# Interactive Win32 GUI example (no # EXIT / # STDOUT annotations so CI skips running it).
+# Build and run directly:
+#   .\build\yi.exe -o msgbox.exe examples\06_win32_msgbox.yi
+#   .\msgbox.exe
+extern "user32.dll" fun MessageBoxA(hwnd: i64, text: i64, caption: i64, flags: i64): i64
+
+fun main(): void {
+    let text = "Hello from a 5 KB native Yi executable!\nNo GCC, no LLVM, no MSVC."
+    let caption = "Yi (Win32 FFI)"
+    # MB_OK (0x00) | MB_ICONINFORMATION (0x40)
+    MessageBoxA(0, text.data, caption.data, 0x40)
+}

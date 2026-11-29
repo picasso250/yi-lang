@@ -62,12 +62,18 @@ No NASM, no MSVC, no MinGW/GCC, no Windows SDK, and no `pip` packages are needed
 # 1. Bootstrap stage0 -> seed -> gen1 == gen2 (fixed-point check)
 python build.py
 
-# 2. Run all tests (stage0 surface + 57 stage0 e2e + fixed point + self-hosted suites)
+# 2. Run all tests (stage0 surface + stage0 e2e + fixed point + self-hosted suites)
 python test.py
 
-# 3. Compile and run an example using the standalone self-hosted compiler
+# 3. Compile and run examples using the standalone self-hosted compiler
 .\build\yi.exe -o hello.exe examples\00_hello_world.yi
 .\hello.exe
+
+.\build\yi.exe -o wc.exe examples\05_wc.yi           # 6 KB native `wc` CLI
+.\wc.exe README.md
+
+.\build\yi.exe -o msgbox.exe examples\06_win32_msgbox.yi  # 5 KB native Win32 GUI popup
+.\msgbox.exe
 ```
 
 You can copy `build\yi.exe` to any empty folder on Windows x64 and compile programs with **no Python and no runtime directory** — the runtime assembly is embedded inside the compiler executable via `embed()`.
@@ -104,6 +110,7 @@ To keep the full native self-hosting chain easy to read and verify, the language
 
 ## Documentation
 
+- [30-minute compiler tour](docs/tour.md) — trace `00_hello_world.yi` through all 6 self-hosted files, the 1:1 `stage0/` mirror, and the fixed-point proof
 - [Language reference](docs/language.md) — syntax, types, builtins, `extern` Win32 FFI, and `embed()`
 - [Implementation notes](docs/implementation.md) — pipeline, ABI, memory layout, and bootstrap contract
 
