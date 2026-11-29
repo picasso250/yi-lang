@@ -99,27 +99,21 @@ def decode_escaped(raw, line):
 def lex(source_text):
     """Tokenize source text. Detects and rejects invalid characters."""
     tokens = []
-    lines = source_text.split("\n")
-    line_numbers = []
-    pos = 0
-    for i, line in enumerate(lines, 1):
-        for _ in range(len(line) + 1):  # +1 for newline
-            if pos < len(source_text):
-                line_numbers.append(i)
-            pos += 1
-
+    line = 1
     pos = 0
     while pos < len(source_text):
         m = TOKEN_RE.match(source_text, pos)
         if not m:
-            line = line_numbers[pos] if pos < len(line_numbers) else 1
             raise LexError(f"Unexpected character {source_text[pos]!r}", line)
         kind = m.lastgroup
         value = m.group()
+        pos = m.end()
         if kind == "WHITESPACE" or kind == "COMMENT":
-            pos = m.end()
             continue
-        line = line_numbers[m.start()] if m.start() < len(line_numbers) else 1
+        if kind == "NEWLINE":
+            tokens.append((kind, value, line))
+            line += 1
+            continue
         if kind == "NUMBER":
             value = int(value, 16) if value.lower().startswith("0x") else int(value, 10)
             if value > 0x7FFFFFFFFFFFFFFF:
@@ -132,5 +126,4 @@ def lex(source_text):
                 raise LexError("Character literal must contain exactly one byte", line)
             value = ord(decoded)
         tokens.append((kind, value, line))
-        pos = m.end()
     return tokens

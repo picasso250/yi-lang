@@ -12,33 +12,38 @@ from ast_nodes import *
 # ═══════════════════════════════════════════════════════════════════════════
 
 class Emitter:
-    def __init__(self, out_path):
-        self.out = open(out_path, "w", encoding="utf-8", newline="\n")
-        self.builtins = {"print",
-                         "itoa",
-                         "str_new", "bytes", "read_file", "write_file",
-                         "str_slice", "push", "extend"}
-        self.local_offset = {}  # var name → stack offset relative to rbp
-        self.local_count = 0
+    def __init__(self, out_path=None):
+        self.out_path = out_path
+        self.lines = []
+        self.builtins = {
+            "print", "itoa", "str_new", "bytes",
+            "read_file", "write_file", "str_slice", "push", "extend",
+        }
+        self.local_offset = {}  # var name -> stack offset relative to rbp
         self.local_types = {}
         self.label_counter = 0
         self.current_fn = ""
         self.current_ret_type = "void"
-        self.alloc_size = 0     # bytes allocated after push rbp / mov rbp, rsp
-        self.strings = {}       # literal text → label name
-        self.string_counter = 0
-        self.embeds = {}        # label name → immutable source bytes
-        self.embed_counter = 0
-        self.local_bytes = 0    # track variable allocation in pre-scan
-        self.structs = {}       # name → {fields: [{name, type, offset}], size}
-        self.funcs = {}         # name → {ret_type, params}
-        self.externs = {}       # name → {library, ret_type, params}
+        self.strings = {}       # literal text -> label name
+        self.embeds = {}        # raw bytes -> label name
+        self.local_bytes = 0
+        self.structs = {}       # name -> {fields: [{name, type, offset}], size}
+        self.funcs = {}         # name -> {ret_type, params}
+        self.externs = {}       # name -> ExternDefNode
         self.emitted_externs = set()
         self.globals = {"argv": {"type": "&_arr_str", "label": "_argv"}}
         self.loop_stack = []
 
     def emit(self, s):
-        self.out.write(s + "\n")
+        self.lines.append(s)
+
+    def get_text(self):
+        return "\n".join(self.lines) + "\n"
+
+    def close(self):
+        if self.out_path:
+            with open(self.out_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(self.get_text())
 
     def emit_extern(self, name):
         if name not in self.emitted_externs:
@@ -75,9 +80,6 @@ class Emitter:
     def fresh_label(self):
         self.label_counter += 1
         return f"L{self.label_counter}"
-
-    def close(self):
-        self.out.close()
 
     # ── program header ──────────────────────────────────────────────────
 
@@ -116,11 +118,9 @@ class Emitter:
             if name in self.funcs or name in self.builtins:
                 raise RuntimeError(f"Extern conflicts with program function or builtin: {name}")
 
-        # Collect strings from AST
+        # Collect strings and embeds from AST
         self.strings = {}
-        self.string_counter = 0
         self.embeds = {}
-        self.embed_counter = 0
         for func in ast.funcs:
             self._collect_strings_from_block(func.body)
 
@@ -132,7 +132,7 @@ class Emitter:
         self.emit("_argv:")
         self.emit("    dq 0")
         # Emit static string bytes + prebuilt { data, len } descriptors
-        for label, text in sorted(self.strings.items(), key=lambda x: x[0]):
+        for text, label in self.strings.items():
             raw = text.encode("ascii")
             bytes_str = ", ".join(str(b) for b in raw)
             self.emit(f"{label}:")
@@ -143,7 +143,7 @@ class Emitter:
             self.emit(f"{label}_obj:")
             self.emit(f"    dq {label}")
             self.emit(f"    dq {len(raw)}")
-        for label, data in sorted(self.embeds.items(), key=lambda x: x[0]):
+        for data, label in self.embeds.items():
             self.emit(f"{label}:")
             if data:
                 self.emit(f"    db {', '.join(str(byte) for byte in data)}")
@@ -181,23 +181,17 @@ class Emitter:
                 self._collect_strings(item)
 
     def get_string_label(self, text):
-        # Check if text already has a label
-        for lbl, txt in self.strings.items():
-            if txt == text:
-                return lbl
-        # New string
-        self.string_counter += 1
-        label = f"_str_{self.string_counter}"
-        self.strings[label] = text
+        label = self.strings.get(text)
+        if label is None:
+            label = f"_str_{len(self.strings) + 1}"
+            self.strings[text] = label
         return label
 
     def get_embed_label(self, data):
-        for label, existing in self.embeds.items():
-            if existing == data:
-                return label
-        self.embed_counter += 1
-        label = f"_embed_{self.embed_counter}"
-        self.embeds[label] = data
+        label = self.embeds.get(data)
+        if label is None:
+            label = f"_embed_{len(self.embeds) + 1}"
+            self.embeds[data] = label
         return label
 
     # ── function definition ────────────────────────────────────────────
@@ -218,25 +212,19 @@ class Emitter:
         # Pre-scan parameters FIRST so local_bytes includes them
         for p in params:
             self.get_var_slot(p.name, self._internal_type(p.type))
-
-        # Pre-scan: allocate stack slots for let declarations
         self._pre_scan_block(body)
 
-        # Pre-scan: count max temp slots needed
-        max_temps = self._pre_scan_temps(body)
-        temp_bytes = max(max_temps + 1, 3) * 8  # at least 3 temps (24 bytes)
-
-        # Entry label: main → _start
         label = "_start" if name == "main" else name
         self.emit_label(label)
 
-        # Prologue: dynamic frame, 16-byte aligned (include 32-byte shadow + compiler temps)
+        # Prologue: 16-byte aligned frame, patched after emitting body once _temp_peak is known
         self._temp_count = 0
-        self._temp_base = self.local_bytes  # temps start below user vars
-        self.alloc_size = ((self.local_bytes + temp_bytes + 32 + 15) // 16) * 16
+        self._temp_peak = 0
+        self._temp_base = self.local_bytes
         self.emit_inst("push rbp")
         self.emit_mov("rbp", "rsp")
-        self.emit_inst(f"sub rsp, {self.alloc_size}")
+        alloc_line_index = len(self.lines)
+        self.emit_inst("sub rsp, 0")
 
         # Heap init for main
         if name == "main":
@@ -247,15 +235,12 @@ class Emitter:
 
         # Map params from registers to local slots
         param_regs = ["rcx", "rdx", "r8", "r9"]
-        param_low = ["cl", "dl", "r8b", "r9b"]  # low-byte names
+        param_low = ["cl", "dl", "r8b", "r9b"]
         for i, p in enumerate(params):
             slot = self.get_var_slot(p.name)
             ptype = self._internal_type(p.type)
             self.local_types[p.name] = ptype
-            if ptype == "u8":
-                self.emit_stack_store(slot, param_low[i])
-            else:
-                self.emit_stack_store(slot, param_regs[i])
+            self.emit_stack_store(slot, param_low[i] if ptype == "u8" else param_regs[i])
 
         # Zero-initialize all non-parameter local slots once at function entry
         param_names = {p.name for p in params}
@@ -265,7 +250,6 @@ class Emitter:
             for slot in non_param_slots:
                 self.emit_stack_store(slot, "rax")
 
-        # Body
         self.emit_block(body)
 
         if name == "main":
@@ -277,6 +261,8 @@ class Emitter:
             self.emit_inst("pop rbp")
             self.emit_inst("ret")
 
+        alloc_size = ((self.local_bytes + self._temp_peak * 8 + 32 + 15) // 16) * 16
+        self.lines[alloc_line_index] = f"    sub rsp, {alloc_size}"
         self.emit("")
 
     # ── ABI helpers ───────────────────────────────────────────────────
@@ -349,19 +335,9 @@ class Emitter:
         """Allocate a compiler temporary frame slot, return rbp-relative offset."""
         nr = self._temp_count
         self._temp_count += 1
+        if self._temp_count > self._temp_peak:
+            self._temp_peak = self._temp_count
         return -(self._temp_base + (nr + 1) * 8)
-
-    def _type_size(self, typ):
-        typ = self._internal_type(typ) if typ else typ
-        if typ == "i64":
-            return 8
-        if typ == "u8":
-            return 1
-        if typ in self.structs:
-            return self.structs[typ]["size"]
-        if typ.startswith("&"):
-            return 8  # pointers are always 8 bytes
-        return 8  # unknown, assume i64
 
     def _global_symbol(self, name):
         return self.globals.get(name)
@@ -435,32 +411,6 @@ class Emitter:
                     self._pre_scan_block(stmt.else_block)
             elif isinstance(stmt, WhileNode):
                 self._pre_scan_block(stmt.body)
-
-    def _pre_scan_temps(self, node):
-        """Count temp slots needed. Covers: binary ops (1), print (1), struct new_array (3)."""
-        if isinstance(node, ASTNode):
-            count = 0
-            if isinstance(node, BinaryNode):
-                count = 1
-            elif isinstance(node, CallNode):
-                count = len(node.args)
-                if node.name == "print":
-                    count += 1  # print saves &str across GetStdHandle
-                elif node.name == "push":
-                    count += 2
-            elif isinstance(node, NewArrayNode):
-                count = 2
-            for f in dataclasses.fields(node):
-                v = getattr(node, f.name)
-                if isinstance(v, (ASTNode, list)):
-                    count += self._pre_scan_temps(v)
-            return count
-        elif isinstance(node, list):
-            total = 0
-            for item in node:
-                total += self._pre_scan_temps(item)
-            return total
-        return 0
 
     # ── statements ─────────────────────────────────────────────────────
 
@@ -638,7 +588,7 @@ class Emitter:
         name = expr.name
         args = expr.args
 
-        if not expr.namespace and name in self.externs:
+        if name in self.externs:
             decl = self.externs[name]
             if len(args) != len(decl.params):
                 raise RuntimeError(f"Extern {name} requires {len(decl.params)} arguments")
@@ -841,207 +791,82 @@ class Emitter:
 
     # ── struct operations ─────────────────────────────────────────────
 
-    def _resolve_field(self, var_name, field_name):
-        """Return (slot_offset, field_offset, field_type, is_ptr) for var.field."""
-        slot = self.local_offset.get(var_name)
-        if slot is None:
-            raise RuntimeError(f"Undefined variable: {var_name}")
-        var_type = self.local_types.get(var_name, "i64")
-        is_ptr = var_type.startswith("&")
-        struct_name = var_type[1:] if is_ptr else var_type
+    def _lookup_field(self, obj_expr, field_name):
+        obj_type = self._expr_type(obj_expr)
+        if not obj_type.startswith("&"):
+            raise RuntimeError(f"Field access on non-product type '{obj_type}'")
+        struct_name = obj_type[1:]
         if struct_name not in self.structs:
-            raise RuntimeError(f"Field access on non-product type '{var_type}'")
-        info = self.structs[struct_name]
-        for f in info["fields"]:
+            raise RuntimeError(f"Field access on unknown type '{struct_name}'")
+        for f in self.structs[struct_name]["fields"]:
             if f["name"] == field_name:
-                return slot, f["offset"], f["type"], is_ptr
+                return f["offset"], f["type"]
         raise RuntimeError(f"Type '{struct_name}' has no field '{field_name}'")
-
-    def _emit_struct_base(self, slot, is_ptr):
-        """Emit instruction to load base address into rax."""
-        if is_ptr:
-            self.emit_stack_load("rax", slot)
-        else:
-            self.emit_lea("rax", self.rbp_slot(slot))
-
-    def _emit_struct_base_rcx(self, slot, is_ptr):
-        """Emit instruction to load base address into rcx."""
-        if is_ptr:
-            self.emit_stack_load("rcx", slot)
-        else:
-            self.emit_lea("rcx", self.rbp_slot(slot))
 
     def emit_field_access(self, expr):
         """Read expr.object.field into rax."""
-        obj = expr.object
-        field_name = expr.field
-        if isinstance(obj, VarNode):
-            if sym := self._global_symbol(obj.name):
-                self._emit_global_load(sym)
-                self._emit_field_read_from_rax(obj, field_name)
-                return
-            slot, off, ftype, is_ptr = self._resolve_field(obj.name, field_name)
-            self._emit_struct_base(slot, is_ptr)
-            if ftype == "u8":
-                self.emit(f"    movzx rax, byte [rax+{off}]")
-            else:
-                self.emit(f"    mov rax, [rax+{off}]")
-        elif isinstance(obj, SubscriptNode):
-            # Subscript returned a pointer; access its field
-            self.emit_subscript(obj)
-            # rax = pointer to element.
-            self._emit_field_read_from_rax(obj, field_name)
-        elif isinstance(obj, FieldAccessNode):
-            # Chain: obj.field2.field1 — evaluate inner, then read field from rax
-            self.emit_field_access(obj)
-            self._emit_field_read_from_rax(obj, field_name)
+        off, ftype = self._lookup_field(expr.object, expr.field)
+        self.emit_expr(expr.object)
+        if ftype == "u8":
+            self.emit(f"    movzx rax, byte [rax+{off}]")
         else:
-            raise RuntimeError(f"Field access on non-variable: {type(obj).__name__}")
-
-    def _emit_field_read_from_rax(self, source_expr, field_name):
-        """Read field_name from a struct pointer already in rax."""
-        elem_type = self._expr_type(source_expr)
-        if not elem_type.startswith("&"):
-            raise RuntimeError(f"Field access on value type '{elem_type}'")
-        struct_name = elem_type[1:]
-        if struct_name not in self.structs:
-            raise RuntimeError(f"Field access on unknown type '{struct_name}'")
-        info = self.structs[struct_name]
-        for f in info["fields"]:
-            if f["name"] == field_name:
-                if f["type"] == "u8":
-                    self.emit(f"    movzx rax, byte [rax+{f['offset']}]")
-                else:
-                    self.emit(f"    mov rax, [rax+{f['offset']}]")
-                return
-        raise RuntimeError(f"Type '{struct_name}' has no field '{field_name}'")
-
-    def _emit_field_write_to_rax(self, source_expr, field_name):
-        """Write rcx to field_name of struct pointer in rax."""
-        elem_type = self._expr_type(source_expr)
-        if not elem_type.startswith("&"):
-            raise RuntimeError(f"Field write on value type")
-        struct_name = elem_type[1:]
-        if struct_name not in self.structs:
-            raise RuntimeError(f"Field write on unknown type: {struct_name}")
-        info = self.structs[struct_name]
-        for f in info["fields"]:
-            if f["name"] == field_name:
-                if f["type"] == "u8":
-                    self.emit(f"    mov [rax+{f['offset']}], cl")
-                else:
-                    self.emit(f"    mov [rax+{f['offset']}], rcx")
-                return
-        raise RuntimeError(f"Type '{struct_name}' has no field '{field_name}'")
+            self.emit(f"    mov rax, [rax+{off}]")
 
     def emit_field_set(self, stmt):
         """stmt.object.field = stmt.value"""
-        obj = stmt.object
-        field_name = stmt.field
-        if isinstance(obj, VarNode):
-            # Evaluate value first (may use same struct)
-            self.emit_expr(stmt.value)
-            self.emit("    push rax")
-            slot, off, ftype, is_ptr = self._resolve_field(obj.name, field_name)
-            self._emit_struct_base_rcx(slot, is_ptr)
-            self.emit("    pop rax")
-            if ftype == "u8":
-                self.emit(f"    mov [rcx+{off}], al")
-            else:
-                self.emit(f"    mov [rcx+{off}], rax")
-        elif isinstance(obj, SubscriptNode):
-            # Subscript result is a pointer; set field on it
-            self.emit_expr(stmt.value)
-            self.emit("    push rax")
-            self.emit_subscript(obj)
-            self.emit("    pop rcx")
-            # rax = pointer to struct, rcx = value
-            # Resolve element type from subscript base
-            elem_type = self._expr_type(obj)
-            # Strip leading & to get struct name
-            if not elem_type.startswith("&"):
-                raise RuntimeError(f"Field set on value type")
-            struct_name = elem_type[1:]
-            if struct_name not in self.structs:
-                raise RuntimeError(f"Field set on unknown type: {struct_name}")
-            info = self.structs[struct_name]
-            for f in info["fields"]:
-                if f["name"] == field_name:
-                    if f["type"] == "u8":
-                        self.emit(f"    mov [rax+{f['offset']}], cl")
-                    else:
-                        self.emit(f"    mov [rax+{f['offset']}], rcx")
-                    return
-            raise RuntimeError(f"Type '{struct_name}' has no field '{field_name}'")
-        elif isinstance(obj, FieldAccessNode):
-            # Chain: obj.field2.field1 = value
-            self.emit_expr(stmt.value)
-            self.emit("    push rax")
-            self.emit_field_access(obj)
-            self.emit("    pop rcx")
-            self._emit_field_write_to_rax(obj, field_name)
+        off, ftype = self._lookup_field(stmt.object, stmt.field)
+        self.emit_expr(stmt.value)
+        val_slot = self._alloc_temp()
+        self.emit_stack_store(val_slot, "rax")
+        self.emit_expr(stmt.object)
+        self.emit_stack_load("rcx", val_slot)
+        if ftype == "u8":
+            self.emit(f"    mov [rax+{off}], cl")
         else:
-            raise RuntimeError(f"Field set on non-var: {type(obj).__name__}")
+            self.emit(f"    mov [rax+{off}], rcx")
 
     def emit_subscript_assign(self, stmt):
         """base[index] = value"""
-        base = stmt.base
-        index = stmt.index
-        value = stmt.value
-        # Compute element type from a synthetic subscript expression
-        synth = SubscriptNode(base=base, index=index)
-        elem_type = self._expr_type(synth)
-        is_u8 = (elem_type == "u8")
-        # Evaluate value first
-        self.emit_expr(value)
-        self.emit("    push rax")
-        # Compute address: base + index * size
-        base_type = self._expr_type(base)
-        self.emit_expr(base)        # rax = base pointer or array header
+        synth = SubscriptNode(base=stmt.base, index=stmt.index)
+        is_u8 = (self._expr_type(synth) == "u8")
+        self.emit_expr(stmt.value)
+        val_slot = self._alloc_temp()
+        self.emit_stack_store(val_slot, "rax")
+        base_type = self._expr_type(stmt.base)
+        self.emit_expr(stmt.base)
         if base_type.startswith("&_arr_"):
             self.emit("    mov rax, [rax]")
-        self.emit("    push rax")
-        self.emit_expr(index)       # rax = index
-        self.emit("    pop rcx")    # rcx = base pointer
+        base_slot = self._alloc_temp()
+        self.emit_stack_store(base_slot, "rax")
+        self.emit_expr(stmt.index)
+        self.emit_stack_load("rcx", base_slot)
+        self.emit_stack_load("rdx", val_slot)
         if is_u8:
-            self.emit(f"    lea rcx, [rcx + rax]")
+            self.emit("    mov [rcx+rax], dl")
         else:
-            self.emit(f"    lea rcx, [rcx + rax*8]")
-        self.emit("    pop rax")
-        if is_u8:
-            self.emit(f"    mov [rcx], al")
-        else:
-            self.emit(f"    mov [rcx], rax")
+            self.emit("    mov [rcx+rax*8], rdx")
 
     def emit_new(self, expr):
-        """new StructName → HeapAlloc, returns &StructName in rax."""
+        """new StructName -> HeapAlloc, returns &StructName in rax."""
         struct_name = expr.struct_name
         if struct_name not in self.structs:
             raise RuntimeError(f"Unknown product type in new: {struct_name}")
-        size = self.structs[struct_name]["size"]
         self.emit_mov("rcx", "[_heap]")
         self.emit_mov("edx", "8")   # HEAP_ZERO_MEMORY
-        self.emit_mov("r8d", size)
-        self.emit(f"    sub rsp, 40")
-        self.emit_call_inst("HeapAlloc")
-        self.emit(f"    add rsp, 40")
-        # rax = pointer, zero-initialized
+        self.emit_mov("r8d", self.structs[struct_name]["size"])
+        self._call_with_shadow("HeapAlloc")
 
     def emit_new_array(self, expr):
-        """new T[] / new T[n] → dynamic array { data, len, cap }."""
+        """new T[] / new T[n] -> dynamic array { data, len, cap }."""
         elem = expr.elem_type
         self._ensure_array_type(elem)
         cap_expr = expr.count
         tmp_header = self._alloc_temp()
-        tmp_cap = self._alloc_temp()
 
-        # Allocate header (24 bytes): data, len, cap.
         self.emit_mov("rcx", "[_heap]")
         self.emit_mov("edx", "8")
         self.emit_mov("r8d", "24")
-        self.emit(f"    sub rsp, 40")
-        self.emit_call_inst("HeapAlloc")
-        self.emit(f"    add rsp, 40")
+        self._call_with_shadow("HeapAlloc")
         self.emit_stack_store(tmp_header, "rax")
         if cap_expr is None:
             self.emit_stack_load("rcx", tmp_header)
@@ -1057,12 +882,11 @@ class Emitter:
             self.emit_label(count_ok)
             self.emit_stack_load("rcx", tmp_header)
             self.emit_mov("[rcx+8]", "rax")
-        self.emit(f"    cmp rax, 1")
+        self.emit("    cmp rax, 1")
         cap_ok = f"{self.fresh_label()}_cap_ok"
         self.emit(f"    jge {cap_ok}")
         self.emit("    mov rax, 1")
         self.emit_label(cap_ok)
-        self.emit_stack_store(tmp_cap, "rax")
         self.emit_stack_load("rcx", tmp_header)
         self.emit_mov("[rcx+16]", "rax")
         el_size = 1 if elem == "u8" else 8
@@ -1071,9 +895,7 @@ class Emitter:
             self.emit(f"    imul r8, {el_size}")
         self.emit_mov("rcx", "[_heap]")
         self.emit_mov("edx", "8")
-        self.emit(f"    sub rsp, 40")
-        self.emit_call_inst("HeapAlloc")
-        self.emit(f"    add rsp, 40")
+        self._call_with_shadow("HeapAlloc")
         self.emit_stack_load("rcx", tmp_header)
         self.emit_mov("[rcx]", "rax")
         self.emit_mov("rax", "rcx")
@@ -1082,39 +904,30 @@ class Emitter:
         if len(args) != 2:
             raise RuntimeError("push expects 2 arguments")
         arr_type = self._expr_type(args[0])
-        if not (arr_type.startswith("&_arr_")):
+        if not arr_type.startswith("&_arr_"):
             raise RuntimeError(f"push on non-array type '{arr_type}'")
-        elem = arr_type[6:]
-        el_size = 1 if elem == "u8" else 8
-        tmp_arr = self._alloc_temp()
-        tmp_val = self._alloc_temp()
-        self.emit_expr(args[0])
-        self.emit_stack_store(tmp_arr, "rax")
-        self.emit_expr(args[1])
-        self.emit_stack_store(tmp_val, "rax")
-        self.emit_stack_load("rcx", tmp_arr)
-        self.emit_stack_load("rdx", tmp_val)
+        el_size = 1 if arr_type[6:] == "u8" else 8
+        slots = self._spill_args(args)
+        self.emit_stack_load("rcx", slots[0])
+        self.emit_stack_load("rdx", slots[1])
         self.emit_mov("r8", str(el_size))
         self.emit_call_inst("_arr_push")
 
     def emit_subscript(self, expr):
-        """base[index] → load value from array"""
-        base = expr.base
-        index = expr.index
-        elem_type = self._expr_type(expr)  # type of the element being accessed
-        # Evaluate base (pointer), then add index * size
-        base_type = self._expr_type(base)
-        self.emit_expr(base)        # rax = base pointer or array header
+        """base[index] -> load value from array"""
+        elem_type = self._expr_type(expr)
+        base_type = self._expr_type(expr.base)
+        self.emit_expr(expr.base)
         if base_type.startswith("&_arr_"):
             self.emit("    mov rax, [rax]")
-        self.emit("    push rax")
-        self.emit_expr(index)       # rax = index
-        self.emit("    pop rcx")    # rcx = base pointer
+        base_slot = self._alloc_temp()
+        self.emit_stack_store(base_slot, "rax")
+        self.emit_expr(expr.index)
+        self.emit_stack_load("rcx", base_slot)
         if elem_type == "u8":
-            self.emit(f"    movzx rax, byte [rcx + rax]")
+            self.emit("    movzx rax, byte [rcx+rax]")
         else:
-            # i64, struct pointer, or anything else: 8-byte stride
-            self.emit(f"    mov rax, [rcx + rax*8]")
+            self.emit("    mov rax, [rcx+rax*8]")
 
     def _expr_type(self, expr):
         """Return the type string of an expression. Minimal but principled."""

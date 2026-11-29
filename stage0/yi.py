@@ -107,12 +107,11 @@ def _merge_programs(input_paths, main_path):
     return ProgramNode(funcs=funcs, structs=structs, externs=externs)
 
 
-def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None):
+def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None, asm_out=None):
     main_path = main_path or input_paths[0]
-    asm_path, exe_path = _output_paths(main_path, out_dir)
-    if out_exe:
-        exe_path = os.path.abspath(out_exe)
-        os.makedirs(os.path.dirname(exe_path), exist_ok=True)
+    _, default_exe = _output_paths(main_path, out_dir)
+    exe_path = os.path.abspath(out_exe) if out_exe else default_exe
+    os.makedirs(os.path.dirname(exe_path), exist_ok=True)
 
     total_start = time.perf_counter()
     stage_start = total_start
@@ -120,15 +119,15 @@ def compile_files(input_paths, main_path=None, out_dir=BUILD_DIR, out_exe=None):
     print(f"[1/4] Parsing {len(input_paths)} file(s) ({time.perf_counter() - stage_start:.3f} s)")
 
     stage_start = time.perf_counter()
-    emitter = Emitter(asm_path)
+    emitter = Emitter(asm_out)
     emitter.emit_program(ast)
     _emit_runtime_helpers(emitter)
+    asm_text = emitter.get_text()
     emitter.close()
-    print(f"[2/4] Compiling -> {asm_path} ({time.perf_counter() - stage_start:.3f} s)")
+    print(f"[2/4] Compiling ({len(asm_text)} B asm, {time.perf_counter() - stage_start:.3f} s)")
 
     stage_start = time.perf_counter()
-    with open(asm_path, "r", encoding="utf-8") as f:
-        image = assemble_text(f.read())
+    image = assemble_text(asm_text)
     print(f"[3/4] Assembling ({len(image.text)} B .text, {len(image.data)} B .data, {time.perf_counter() - stage_start:.3f} s)")
 
     stage_start = time.perf_counter()
@@ -147,8 +146,9 @@ def parse_args(argv):
     parser.add_argument("inputs", nargs="+", help="input .yi source files")
     parser.add_argument("--main", help="file whose main function is the program entry")
     parser.add_argument("-o", "--output", help="output executable path")
+    parser.add_argument("--asm", help="optional path to write generated assembly")
     parser.add_argument("--out-dir", default=BUILD_DIR,
-                        help="directory for intermediate files (default: build/stage0)")
+                        help="directory for default output (default: build/stage0)")
     return parser.parse_args(argv)
 
 
@@ -173,6 +173,7 @@ def main(argv=None):
             main_path=args.main or args.inputs[0],
             out_dir=args.out_dir,
             out_exe=args.output,
+            asm_out=args.asm,
         )
     except (LexError, ParseError, RuntimeError) as e:
         print(f"Error: {e}", file=sys.stderr)

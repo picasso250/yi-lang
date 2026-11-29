@@ -47,7 +47,7 @@ Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang)
 
 | Component | Files | Lines | Role |
 | --- | --- | ---: | --- |
-| [`stage0/`](stage0/) | 7 `.py` | ~2,912 | Pure-Python bootstrap compiler, x64 assembler (`asm.py`) & PE32+ writer (`pe.py`) |
+| [`stage0/`](stage0/) | 7 `.py` | ~2,718 | Pure-Python bootstrap compiler, x64 assembler (`asm.py`) & PE32+ writer (`pe.py`) |
 | [`src/`](src/) | 6 `.yi` | ~4,631 | Self-hosted mirror: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
 | [`runtime/`](runtime/) | 12 `.asm` | ~717 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `yi.exe` |
 

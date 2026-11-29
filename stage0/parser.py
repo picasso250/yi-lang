@@ -135,7 +135,7 @@ class Parser:
         if not library or "\x00" in library:
             raise ParseError("extern requires a nonempty DLL name without NUL")
         if ret_type not in ("i64", "void") or any(param.type != "i64" for param in params):
-            raise ParseError("v0 extern ABI supports only i64 parameters and i64/void results")
+            raise ParseError("extern ABI supports only i64 parameters and i64/void results")
         return ExternDefNode(library=library, name=name, params=params, ret_type=ret_type)
 
     def parse_params(self, max_params=4):
@@ -148,7 +148,7 @@ class Parser:
             ptype = self.parse_type()
             params.append(Param(name=pname[1], type=ptype))
             if len(params) > max_params:
-                raise ParseError("functions may have at most 4 parameters in v0", pname[2])
+                raise ParseError("functions may have at most 4 parameters", pname[2])
             if not self.check("COMMA"):
                 break
         return params
@@ -251,7 +251,7 @@ class Parser:
         name = self.expect("ID")
         typ = None
         if self.peek_kind("COLON"):
-            raise ParseError("let type annotations are not supported in v0", self.peek()[2])
+            raise ParseError("let type annotations are not supported", self.peek()[2])
         value = None
         if self.check("ASSIGN"):
             value = self.parse_expr()
@@ -441,7 +441,7 @@ class Parser:
                     if self.check("LPAREN"):
                         args = self.parse_args()
                         self.expect("RPAREN")
-                        raise ParseError("method calls are not supported in v0", field[2])
+                        raise ParseError("method calls are not supported", field[2])
                     else:
                         node = FieldAccessNode(object=node, field=field[1])
                 elif self.check("LBRACKET"):

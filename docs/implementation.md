@@ -9,7 +9,7 @@ gen1/yi.exe            ──▶ build/gen2/yi.exe
 assert bytes(gen1) == bytes(gen2)
 ```
 
-- **Stage-0 (`stage0/`)** is a ~2,912-line pure-Python compiler (standard library only, zero external tools) that mirrors the self-hosted pipeline 1-to-1: `lexer.py`, `parser.py`, `codegen.py`, `asm.py` (x86-64 encoder), and `pe.py` (PE32+ writer). It exists solely to produce the initial `yi-seed.exe`.
+- **Stage-0 (`stage0/`)** is a ~2,718-line pure-Python compiler (standard library only, zero external tools) that mirrors the self-hosted pipeline 1-to-1: `lexer.py`, `parser.py`, `codegen.py`, `asm.py` (x86-64 encoder), and `pe.py` (PE32+ writer). It exists solely to produce the initial `yi-seed.exe`.
 - **Self-hosted compiler (`src/`)** is a ~4,631-line Yi program compiled from 6 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`). After `yi-seed.exe` exists, Python is no longer involved in compilation.
 
 ## Self-hosted pipeline

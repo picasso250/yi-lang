@@ -22,16 +22,14 @@ def expect_rejected(source):
     raise AssertionError(f"source unexpectedly accepted:\n{source}")
 
 
-def expect_codegen_rejected(source, message, output):
-    emitter = Emitter(output)
+def expect_codegen_rejected(source, message):
+    emitter = Emitter()
     try:
         emitter.emit_program(parse(source))
     except RuntimeError as error:
         assert message in str(error)
     else:
         raise AssertionError(f"source unexpectedly compiled:\n{source}")
-    finally:
-        emitter.close()
 
 
 def main():
@@ -76,27 +74,22 @@ def main():
         expect_codegen_rejected(
             'fun main(): void {\nwrite_file("out", "text")\n}\n',
             "write_file expects (str, u8[])",
-            root / "invalid-write.asm",
         )
         expect_codegen_rejected(
             'fun main(): void {\nextend("dst", "src")\n}\n',
             "extend expects (u8[], u8[] | str)",
-            root / "invalid-extend-dst-str.asm",
         )
         expect_codegen_rejected(
             'fun main(): void {\nlet a = new i64[]\nextend(a, "src")\n}\n',
             "extend expects (u8[], u8[] | str)",
-            root / "invalid-extend-dst-i64.asm",
         )
         expect_codegen_rejected(
             'fun main(): void {\nlet a = new u8[]\nlet b = new i64[]\nextend(a, b)\n}\n',
             "extend expects (u8[], u8[] | str)",
-            root / "invalid-extend-src-i64.asm",
         )
         expect_codegen_rejected(
             'fun main(): void {\nlet a = new u8[]\nextend(a)\n}\n',
             "extend expects (u8[], u8[] | str)",
-            root / "invalid-extend-arity.asm",
         )
     print("stage-0 surface passed")
     return 0
