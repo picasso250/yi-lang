@@ -18,6 +18,7 @@ class Emitter:
         self.builtins = {
             "print", "itoa", "str_new", "bytes",
             "read_file", "write_file", "str_slice", "push", "extend",
+            "exit", "file_exists", "host_os",
         }
         self.local_offset = {}  # var name -> stack offset relative to rbp
         self.local_types = {}
@@ -85,17 +86,6 @@ class Emitter:
 
     def emit_program(self, ast):
         self.emit("global _start")
-        self.emit_extern("ExitProcess")
-        self.emit_extern("GetStdHandle")
-        self.emit_extern("WriteFile")
-        self.emit_extern("CreateFileA")
-        self.emit_extern("ReadFile")
-        self.emit_extern("SetFilePointer")
-        self.emit_extern("CloseHandle")
-        self.emit_extern("GetFileSize")
-        self.emit_extern("GetCommandLineA")
-        self.emit_extern("HeapAlloc")
-        self.emit_extern("GetProcessHeap")
         self.externs = {}
         for decl in ast.externs:
             if decl.name in self.externs:
@@ -125,10 +115,6 @@ class Emitter:
             self._collect_strings_from_block(func.body)
 
         self.emit("section .data")
-        self.emit("_written:")
-        self.emit("    dd 0")
-        self.emit("_heap:")
-        self.emit("    dq 0")
         self.emit("_argv:")
         self.emit("    dq 0")
         # Emit static string bytes + prebuilt { data, len } descriptors
@@ -221,17 +207,16 @@ class Emitter:
         self._temp_count = 0
         self._temp_peak = 0
         self._temp_base = self.local_bytes
+        if name == "main":
+            self.emit_mov("rcx", "rsp")
         self.emit_inst("push rbp")
         self.emit_mov("rbp", "rsp")
         alloc_line_index = len(self.lines)
         self.emit_inst("sub rsp, 0")
 
-        # Heap init for main
+        # Runtime init for main (rcx holds initial entry rsp for Linux argv)
         if name == "main":
-            self.emit_call_inst("GetProcessHeap")
-            self.emit_mov("[_heap]", "rax")
-            self.emit_call_inst("_argv_init")
-            self.emit_mov("[_argv]", "rax")
+            self.emit_call_inst("_rt_init")
 
         # Map params from registers to local slots
         param_regs = ["rcx", "rdx", "r8", "r9"]
@@ -254,7 +239,7 @@ class Emitter:
 
         if name == "main":
             self.emit_mov("ecx", "0")
-            self.emit_call_inst("ExitProcess")
+            self.emit_call_inst("_rt_exit")
         else:
             self.emit_label(self.current_ep_label)
             self.emit_mov("rsp", "rbp")
@@ -449,7 +434,7 @@ class Emitter:
             else:
                 self.emit_expr(stmt.expr)
                 self.emit_mov("ecx", "eax")
-            self.emit_call_inst("ExitProcess")
+            self.emit_call_inst("_rt_exit")
         else:
             if stmt.expr is not None:
                 self.emit_expr(stmt.expr)
@@ -597,21 +582,25 @@ class Emitter:
 
         if name in self.builtins:
             if name == "print":
-                # print(s: &str): save &str across GetStdHandle, then call WriteFile
-                self.emit_expr(args[0])       # rax = &str
-                tmp = self._alloc_temp()
-                self.emit_stack_store(tmp, "rax")  # save &str
-                self.emit_mov("ecx", "-11")  # STD_OUTPUT_HANDLE
-                self.emit_call_inst("GetStdHandle")
-                self.emit_mov("rcx", "rax")   # rcx = stdout handle
-                self.emit_stack_load("rax", tmp)  # rax = &str
-                self.emit_mov("rdx", "[rax]")      # rdx = str.data (offset 0)
-                self.emit_mov("r8", "[rax+8]")    # r8 = str.len (offset 8)
-                self.emit_lea("r9", "[_written]")
-                self._call_prep(1)             # 1 stack arg (lpOverlapped)
-                self.emit_mov("qword [rsp+32]", "0")
-                self.emit_call_inst("WriteFile")
-                self._call_cleanup(1)
+                self.emit_expr(args[0])
+                self.emit_mov("rcx", "rax")
+                self.emit_call_inst("_rt_print")
+            elif name == "exit":
+                if len(args) != 1:
+                    raise RuntimeError("exit expects (i64)")
+                self.emit_expr(args[0])
+                self.emit_mov("rcx", "rax")
+                self.emit_call_inst("_rt_exit")
+            elif name == "file_exists":
+                if len(args) != 1 or self._expr_type(args[0]) != "&str":
+                    raise RuntimeError("file_exists expects (str)")
+                self.emit_expr(args[0])
+                self.emit_mov("rcx", "rax")
+                self.emit_call_inst("_file_exists")
+            elif name == "host_os":
+                if len(args) != 0:
+                    raise RuntimeError("host_os expects no arguments")
+                self.emit_call_inst("_host_os")
             elif name == "itoa":
                 # itoa(n) → &str (heap-allocated)
                 self.emit_expr(args[0])     # rax = n
@@ -622,9 +611,7 @@ class Emitter:
                     raise RuntimeError("read_file expects (str)")
                 self.emit_expr(args[0])
                 self.emit_mov("rcx", "rax")
-                self.emit("    sub rsp, 8")
                 self.emit_call_inst("_read_file")
-                self.emit("    add rsp, 8")
             elif name == "write_file":
                 if (len(args) != 2 or self._expr_type(args[0]) != "&str"
                         or self._expr_type(args[1]) != "&_arr_u8"):
@@ -634,9 +621,7 @@ class Emitter:
                 self.emit_stack_load("rax", slots[1])
                 self.emit_mov("rdx", "[rax]")      # data.data
                 self.emit_mov("r8", "[rax+8]")     # data.len
-                self.emit("    sub rsp, 8")
                 self.emit_call_inst("_write_file")
-                self.emit("    add rsp, 8")
             elif name == "str_new":
                 # str(bytes: &u8, len: i64) → &str (deep-copy via _str_alloc)
                 slots = self._spill_args(args)
@@ -729,7 +714,7 @@ class Emitter:
             self.emit(f"    jl {count_ok}")
             self.emit_label(count_bad)
             self.emit_mov("ecx", "1")
-            self.emit_call_inst("ExitProcess")
+            self.emit_call_inst("_rt_exit")
             self.emit_label(count_ok)
             self.emit("    shl rax, cl" if op == "<<" else "    sar rax, cl")
         elif op == "/":
@@ -847,14 +832,12 @@ class Emitter:
             self.emit("    mov [rcx+rax*8], rdx")
 
     def emit_new(self, expr):
-        """new StructName -> HeapAlloc, returns &StructName in rax."""
+        """new StructName -> _rt_alloc, returns &StructName in rax."""
         struct_name = expr.struct_name
         if struct_name not in self.structs:
             raise RuntimeError(f"Unknown product type in new: {struct_name}")
-        self.emit_mov("rcx", "[_heap]")
-        self.emit_mov("edx", "8")   # HEAP_ZERO_MEMORY
-        self.emit_mov("r8d", self.structs[struct_name]["size"])
-        self._call_with_shadow("HeapAlloc")
+        self.emit_mov("rcx", self.structs[struct_name]["size"])
+        self.emit_call_inst("_rt_alloc")
 
     def emit_new_array(self, expr):
         """new T[] / new T[n] -> dynamic array { data, len, cap }."""
@@ -863,10 +846,8 @@ class Emitter:
         cap_expr = expr.count
         tmp_header = self._alloc_temp()
 
-        self.emit_mov("rcx", "[_heap]")
-        self.emit_mov("edx", "8")
-        self.emit_mov("r8d", "24")
-        self._call_with_shadow("HeapAlloc")
+        self.emit_mov("rcx", "24")
+        self.emit_call_inst("_rt_alloc")
         self.emit_stack_store(tmp_header, "rax")
         if cap_expr is None:
             self.emit_stack_load("rcx", tmp_header)
@@ -878,7 +859,7 @@ class Emitter:
             self.emit("    test rax, rax")
             self.emit(f"    jge {count_ok}")
             self.emit_mov("ecx", "1")
-            self.emit_call_inst("ExitProcess")
+            self.emit_call_inst("_rt_exit")
             self.emit_label(count_ok)
             self.emit_stack_load("rcx", tmp_header)
             self.emit_mov("[rcx+8]", "rax")
@@ -890,12 +871,10 @@ class Emitter:
         self.emit_stack_load("rcx", tmp_header)
         self.emit_mov("[rcx+16]", "rax")
         el_size = 1 if elem == "u8" else 8
-        self.emit_mov("r8", "rax")
+        self.emit_mov("rcx", "rax")
         if el_size != 1:
-            self.emit(f"    imul r8, {el_size}")
-        self.emit_mov("rcx", "[_heap]")
-        self.emit_mov("edx", "8")
-        self._call_with_shadow("HeapAlloc")
+            self.emit(f"    imul rcx, {el_size}")
+        self.emit_call_inst("_rt_alloc")
         self.emit_stack_load("rcx", tmp_header)
         self.emit_mov("[rcx]", "rax")
         self.emit_mov("rax", "rcx")
@@ -945,14 +924,14 @@ class Emitter:
         if isinstance(expr, CallNode):
             name = expr.name
             # Builtins with known return types
-            if name in ("itoa", "str_new", "str_slice"):
+            if name in ("itoa", "str_new", "str_slice", "host_os"):
                 return "&str"
             if name in ("bytes", "read_file"):
                 self._ensure_array_type("u8")
                 return "&_arr_u8"
-            if name == "write_file":
+            if name in ("write_file", "file_exists"):
                 return "i64"
-            if name in ("print", "extend"):
+            if name in ("print", "extend", "exit"):
                 return "void"
             # User-defined function
             if name in self.funcs:

@@ -22,6 +22,9 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
+IS_LINUX = sys.platform.startswith("linux")
+EXE_EXT = "" if IS_LINUX else ".exe"
+HOST_TARGET = "linux" if IS_LINUX else "windows"
 SOURCES = (
     "src/yi.yi",
     "src/lexer.yi",
@@ -29,6 +32,7 @@ SOURCES = (
     "src/codegen.yi",
     "src/asm.yi",
     "src/pe.yi",
+    "src/elf.yi",
 )
 
 
@@ -76,10 +80,10 @@ def bootstrap(clean: bool = False) -> Path:
     if clean and BUILD.exists():
         shutil.rmtree(BUILD)
 
-    seed = BUILD / "seed" / "yi-seed.exe"
-    gen1 = BUILD / "gen1" / "yi.exe"
-    gen2 = BUILD / "gen2" / "yi.exe"
-    final = BUILD / "yi.exe"
+    seed = BUILD / "seed" / f"yi-seed{EXE_EXT}"
+    gen1 = BUILD / "gen1" / f"yi{EXE_EXT}"
+    gen2 = BUILD / "gen2" / f"yi{EXE_EXT}"
+    final = BUILD / f"yi{EXE_EXT}"
 
     print("=== [1/3] Stage-0 (pure Python) -> seed ===", flush=True)
     t_seed = build_seed(seed)

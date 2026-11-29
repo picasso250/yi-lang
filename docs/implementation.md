@@ -9,20 +9,22 @@ gen1/yi.exe            ──▶ build/gen2/yi.exe
 assert bytes(gen1) == bytes(gen2)
 ```
 
-- **Stage-0 (`stage0/`)** is a ~2,718-line pure-Python compiler (standard library only, zero external tools) that mirrors the self-hosted pipeline 1-to-1: `lexer.py`, `parser.py`, `codegen.py`, `asm.py` (x86-64 encoder), and `pe.py` (PE32+ writer). It exists solely to produce the initial `yi-seed.exe`.
-- **Self-hosted compiler (`src/`)** is a ~4,631-line Yi program compiled from 6 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`). After `yi-seed.exe` exists, Python is no longer involved in compilation.
+- **Stage-0 (`stage0/`)** is a ~2,833-line pure-Python compiler (standard library only, zero external tools) that mirrors the self-hosted pipeline 1-to-1: `lexer.py`, `parser.py`, `codegen.py`, `asm.py` (x86-64 encoder), `pe.py` (Windows PE32+ writer), and `elf.py` (Linux static ELF64 writer). It exists solely to produce the initial `yi-seed`.
+- **Self-hosted compiler (`src/`)** is a ~4,800-line portable Yi program compiled from 7 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`, `elf.yi`) with zero OS-specific `extern` calls. Every built compiler embeds both OS runtimes and natively cross-compiles both `--target windows` and `--target linux`.
 
 ## Self-hosted pipeline
 
 ```text
-.yi source ─▶ lexer.yi ─▶ parser.yi ─▶ codegen.yi ─▶ asm.yi ─▶ pe.yi ─▶ .exe
+.yi source ─▶ lexer.yi ─▶ parser.yi ─▶ codegen.yi ─▶ asm.yi ─┬─▶ pe.yi  ─▶ Windows PE32+ (.exe)
+                                                              └─▶ elf.yi ─▶ Linux ELF64 (static)
 ```
 
 1. **Lexer (`src/lexer.yi`)** — scans ASCII source into a flat `Token[]`, preserving newlines as statement terminators and rejecting semicolons and non-ASCII literals.
-2. **Parser (`src/parser.yi`)** — recursive-descent parser returning typed records for top-level structure (`AstProgram`, `AstFuncDef`, `AstStructDef`, `AstExternDef`) and tagged records for expressions (`AstExpr`) and statements (`AstStmt`). Resolves `embed("...")` files at parse time.
-3. **Code generator (`src/codegen.yi`)** — lowers the AST into private x64 assembly text in memory (`e.out_buf`), zero-initializes non-parameter local slots once at function entry, emits static `{ data, len }` string literal descriptors in `.data`, lowers string equality to `_str_equal` and `push()` to `_arr_push`, and appends the 12 runtime helpers embedded at bootstrap time via `embed("../runtime/*.asm")`.
-4. **Assembler (`src/asm.yi`)** — encodes the compiler's x64 assembly subset into `.text` and `.data` byte buffers. Symbol names are interned once into a fixed 16,384-bucket hash table so forward references and relocations carry stable symbol indices without repeated linear scans.
-5. **PE32+ writer (`src/pe.yi`)** — builds a deterministic 3-section Windows PE32+ executable (`.text`, `.rdata` with IAT/ILT import descriptors, `.data`), patches RIP-relative thunks/relocations and `.data` `ADDR64` relocations against fixed `ImageBase = 0x140000000` (`NX_COMPAT`, no ASLR / `.reloc` / `.pdata`), and writes the final `.exe` with zero timestamp for reproducible builds.
+2. **Parser (`src/parser.yi`)** — recursive-descent parser returning typed records for top-level structure (`AstProgram`, `AstFunDef`, `AstStructDef`, `AstExternDef`) and tagged records for expressions (`AstExpr`) and statements (`AstStmt`). Resolves `embed("...")` files at parse time via portable `file_exists()`.
+3. **Code generator (`src/codegen.yi`)** — lowers the AST into private OS-independent x64 assembly text in memory (`e.out_buf`), targeting the minimal OS runtime boundary (`_rt_init`, `_rt_alloc`, `_rt_print`, `_rt_exit`, `_file_exists`, `_host_os`, `_read_file`, `_write_file`), and appends the 9 portable helpers plus either `windows_os.asm` or `linux_os.asm` embedded via `embed("../runtime/*.asm")`.
+4. **Assembler (`src/asm.yi`)** — encodes the compiler's x64 assembly subset (including `syscall`) into `.text` and `.data` byte buffers. Symbol names are interned once into a fixed 16,384-bucket hash table so forward references and relocations carry stable symbol indices without repeated linear scans.
+5. **PE32+ writer (`src/pe.yi`)** — builds a deterministic 3-section Windows PE32+ executable (`.text`, `.rdata` with IAT/ILT import descriptors, `.data`) at fixed `ImageBase = 0x140000000` (`NX_COMPAT`, zero timestamp).
+6. **ELF64 writer (`src/elf.yi`)** — builds a deterministic static Linux x86-64 ELF64 executable (`ET_EXEC`, `EM_X86_64`, base `0x400000`, two W^X `PT_LOAD` segments: RX headers + `.text`, RW `.data`) with zero libc and zero dynamic linker.
 
 ## Runtime layouts
 
@@ -39,7 +41,12 @@ assert bytes(gen1) == bytes(gen2)
 
 ## Runtime helpers (`runtime/*.asm`)
 
-Twelve small Win64-ABI-clean x64 assembly routines (~717 lines total) implement byte-defined string equality (`_str_equal`), shared array capacity growth (`_arr_reserve`, `_arr_push`, `_extend_u8` accepting any read-only `{ data, len }` byte span), heap strings (`_str_alloc`, `_str_cat`, `_str_slice`, `_itoa`), byte buffers (`_embed_bytes`, `_bytes`), Windows command-line parsing (`_argv_init`), and `CreateFileA`/`ReadFile`/`WriteFile` I/O. Both `stage0` and `src/` share the exact same `runtime/` files; `src/codegen.yi` embeds them into the compiled `yi.exe` binary so the compiler is completely self-contained.
+Eleven small x64 assembly files (~1,167 lines total) split cleanly into **9 portable helpers** (`arr_push`, `extend_u8`, `str_alloc`, `str_cat`, `str_slice`, `str_equal`, `itoa`, `embed`, `bytes`) and **2 OS adapters**:
+
+- `runtime/windows_os.asm` — implements `_rt_init`, `_rt_alloc` (`HeapAlloc`), `_rt_print`, `_rt_exit`, `_file_exists`, `_host_os`, `_argv_init`, `_read_file`, and `_write_file` on top of 10 `kernel32.dll` APIs.
+- `runtime/linux_os.asm` — implements the exact same interface via raw Linux x86-64 `syscall`s (`read`, `write`, `open`, `close`, `lseek`, `mmap` 1 MiB bump arena, `fchmod` auto-`0755` for `\x7fELF` outputs, `exit_group`) with zero libc.
+
+Both `stage0/` and `src/` share the exact same `runtime/` files; `src/codegen.yi` embeds all 11 files into the compiled compiler binary so every `yi.exe` / `yi` can natively cross-compile either target without external files.
 
 ## Determinism contract
 

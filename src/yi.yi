@@ -5,7 +5,7 @@ fun die_driver(msg: str): i64 {
     print("yi: ")
     print(msg)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret 0
 }
 fun parse_file(path: str): AstProgram {
@@ -82,12 +82,14 @@ fun merge_one(out: AstProgram, ast: AstProgram, is_main_file: i64): i64 {
 type DriverOptions {
     output_path: str
     asm_path: str
+    target: str
     inputs: str[]
 }
 fun parse_driver_options(): DriverOptions {
     let options = new DriverOptions
-    options.output_path = "a.exe"
+    options.output_path = ""
     options.asm_path = ""
+    options.target = host_os()
     options.inputs = new str[]
     let i = 1
     for i < argv.len {
@@ -104,6 +106,15 @@ fun parse_driver_options(): DriverOptions {
                 die_driver("--asm requires an output path")
             }
             options.asm_path = argv.data[i]
+        } else if arg == "--target" {
+            i = i + 1
+            if i >= argv.len {
+                die_driver("--target requires windows or linux")
+            }
+            options.target = argv.data[i]
+            if options.target != "windows" && options.target != "linux" {
+                die_driver("unsupported target (expected windows or linux)")
+            }
         } else {
             if arg.len > 0 && arg.data[0] == 45 {
                 die_driver("unknown option")
@@ -113,7 +124,14 @@ fun parse_driver_options(): DriverOptions {
         i = i + 1
     }
     if options.inputs.len == 0 {
-        die_driver("usage: yi [-o path] [--asm path] <input.yi>...")
+        die_driver("usage: yi [--target windows|linux] [-o path] [--asm path] <input.yi>...")
+    }
+    if options.output_path.len == 0 {
+        if options.target == "linux" {
+            options.output_path = "a.out"
+        } else {
+            options.output_path = "a.exe"
+        }
     }
     ret options
 }
@@ -135,10 +153,14 @@ fun merge_inputs(inputs: str[]): AstProgram {
 fun main(): void {
     let options = parse_driver_options()
     let ast = merge_inputs(options.inputs)
-    let e = make_emitter(options.asm_path)
+    let e = make_emitter(options.asm_path, options.target)
     emit_program(e, ast)
     let image = assemble_text(str_new(e.out_buf.data, e.out_buf.len))
-    pe_write_exe(options.output_path, image, ast.externs)
+    if options.target == "linux" {
+        elf_write_exe(options.output_path, image)
+    } else {
+        pe_write_exe(options.output_path, image, ast.externs)
+    }
     print(options.output_path)
     print("\n")
 }

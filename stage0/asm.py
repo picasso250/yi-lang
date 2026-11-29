@@ -452,6 +452,9 @@ def _emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand) 
     elif name == "cqo" and count == 0:
         _emit_u8(image, 0x48)
         _emit_u8(image, 0x99)
+    elif name == "syscall" and count == 0:
+        _emit_u8(image, 0x0F)
+        _emit_u8(image, 0x05)
     elif name == "rep" and count == 1 and a.kind == 4 and a.symbol == "stosd":
         _emit_u8(image, 0xF3)
         _emit_u8(image, 0xAB)

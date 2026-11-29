@@ -26,7 +26,7 @@ fun pe_die(msg: str): i64 {
     print("pe: ")
     print(msg)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret 0
 }
 fun pe_align(value: i64, alignment: i64): i64 {

@@ -129,10 +129,13 @@ fun main(): void {
 | Builtin | Meaning |
 | --- | --- |
 | `print(s: str): void` | Writes string bytes to stdout without adding a newline |
+| `exit(code: i64): void` | Terminates the process with exit code `code` (portable across Windows & Linux) |
+| `host_os(): str` | Returns `"windows"` or `"linux"` for the target OS the binary was built for |
 | `itoa(n: i64): str` | Formats a signed 64-bit integer as a string |
 | `str_new(data, len: i64): str` | Copies `len` bytes from a raw address into a new `str` |
 | `bytes(s: str): u8[]` | Copies a `str` into a new mutable `u8[]` |
 | `str_slice(s: str, start: i64, end: i64): str` | Copies half-open byte slice `[start, end)` |
+| `file_exists(path: str): i64` | Returns `1` if `path` can be opened for reading, `0` otherwise |
 | `read_file(path: str): u8[]` | Reads a whole file into `u8[]`, or returns an empty array on failure |
 | `write_file(path: str, data: u8[]): i64` | Writes all bytes and returns `data.len`, or `-1` on failure |
 | `push(a: T[], x: T): void` | Appends an element to a dynamic array |

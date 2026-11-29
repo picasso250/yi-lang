@@ -7,10 +7,8 @@ on:
   pull_request:
 
 jobs:
-  bootstrap-and-test:
+  windows-x64:
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,11 +18,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Bootstrap (zero external tools), verify fixed point, and run all tests
+      - name: Bootstrap Windows x64 (zero external tools), verify fixed point, and run all tests
         shell: pwsh
         run: python test.py
 
-      - name: Smoke test standalone yi.exe
+      - name: Smoke test standalone yi.exe and cross-compile Linux ELF64
         shell: pwsh
         run: |
           .\build\yi.exe -o .\build\hello.exe .\examples\00_hello_world.yi
@@ -32,20 +30,107 @@ jobs:
           Write-Host "Output: $out"
           if ($out -ne "Hello, Yi!") { throw "Unexpected output: $out" }
 
-      - name: Upload yi.exe artifact
+          .\build\yi.exe --target linux -o .\build\yi-linux-from-win src\yi.yi src\lexer.yi src\parser.yi src\codegen.yi src\asm.yi src\pe.yi src\elf.yi
+          Get-FileHash .\build\yi.exe, .\build\yi-linux-from-win -Algorithm SHA256
+
+      - name: Upload Windows native yi.exe
         uses: actions/upload-artifact@v4
         with:
           name: yi-windows-x64
           path: build/yi.exe
 
+      - name: Upload Linux compiler cross-compiled on Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: yi-linux-from-win
+          path: build/yi-linux-from-win
+
+  linux-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bootstrap Linux x64 (zero external tools, zero libc), verify fixed point, and run tests
+        run: python3 test.py
+
+      - name: Smoke test standalone Linux yi and cross-compile Windows PE32+
+        run: |
+          ./build/yi -o ./build/hello examples/00_hello_world.yi
+          out="$(./build/hello)"
+          echo "Output: $out"
+          test "$out" = "Hello, Yi!"
+
+          ./build/yi -o ./build/wc examples/05_wc.yi
+          wc_out="$(./build/wc examples/00_hello_world.yi)"
+          echo "wc: $wc_out"
+          test "$wc_out" = "5 14 78 examples/00_hello_world.yi"
+
+          ./build/yi --target windows -o ./build/yi-win-from-linux.exe src/yi.yi src/lexer.yi src/parser.yi src/codegen.yi src/asm.yi src/pe.yi src/elf.yi
+          sha256sum ./build/yi ./build/yi-win-from-linux.exe
+
+      - name: Upload Linux native yi
+        uses: actions/upload-artifact@v4
+        with:
+          name: yi-linux-x64
+          path: build/yi
+
+      - name: Upload Windows compiler cross-compiled on Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: yi-win-from-linux
+          path: build/yi-win-from-linux.exe
+
+  cross-os-fixed-point:
+    runs-on: ubuntu-latest
+    needs: [windows-x64, linux-x64]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Windows & Linux compiler artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Verify cross-OS byte-identical fixed point (Windows <-> Linux)
+        run: |
+          WIN_NATIVE="artifacts/yi-windows-x64/yi.exe"
+          WIN_FROM_LINUX="artifacts/yi-win-from-linux/yi-win-from-linux.exe"
+          LINUX_NATIVE="artifacts/yi-linux-x64/yi"
+          LINUX_FROM_WIN="artifacts/yi-linux-from-win/yi-linux-from-win"
+
+          sha256sum "$WIN_NATIVE" "$WIN_FROM_LINUX" "$LINUX_NATIVE" "$LINUX_FROM_WIN"
+          cmp "$WIN_NATIVE" "$WIN_FROM_LINUX"
+          cmp "$LINUX_NATIVE" "$LINUX_FROM_WIN"
+          echo "OK: Cross-OS byte-identical fixed point verified for both PE32+ and ELF64!"
+
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $hash = (Get-FileHash .\build\yi.exe -Algorithm SHA256).Hash.ToLower()
-          $size = (Get-Item .\build\yi.exe).Length
-          $notes = "Standalone self-hosted Windows x64 compiler (`yi.exe`, $size bytes, byte-identical fixed point; bootstrapped with pure Python 3, zero external tools).`n`nSHA-256: ``$hash``"
-          gh release create $tag .\build\yi.exe --title "Yi $tag" --notes $notes
+          TAG="${GITHUB_REF_NAME}"
+          WIN_BIN="artifacts/yi-windows-x64/yi.exe"
+          LINUX_BIN="artifacts/yi-linux-x64/yi"
+          cp "$LINUX_BIN" yi-linux-x64
+          chmod +x yi-linux-x64
+          WIN_HASH="$(sha256sum "$WIN_BIN" | awk '{print $1}')"
+          WIN_SIZE="$(stat -c%s "$WIN_BIN")"
+          LINUX_HASH="$(sha256sum yi-linux-x64 | awk '{print $1}')"
+          LINUX_SIZE="$(stat -c%s yi-linux-x64)"
+          NOTES=$(cat <<EOF
+          Standalone self-hosted dual-target x86-64 compiler for **Windows (PE32+)** and **Linux (static ELF64, zero libc)** — bootstrapped with pure Python 3 stdlib only, zero external tools, with cross-OS byte-identical fixed point verified in CI.
+
+          - \`yi.exe\` (Windows x64, ${WIN_SIZE} bytes): \`${WIN_HASH}\`
+          - \`yi-linux-x64\` (Linux x64, ${LINUX_SIZE} bytes): \`${LINUX_HASH}\`
+          EOF
+          )
+          gh release create "$TAG" "$WIN_BIN" yi-linux-x64 --title "Yi $TAG" --notes "$NOTES"

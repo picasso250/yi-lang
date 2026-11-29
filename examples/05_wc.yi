@@ -2,7 +2,6 @@
 # EXIT: 0
 # STDOUT: 5 14 78 examples/00_hello_world.yi
 # Minimal native `wc` (lines, words, bytes) in Yi.
-extern "kernel32.dll" fun ExitProcess(code: i64): void
 
 type WcCounts {
     lines: i64
@@ -41,7 +40,7 @@ fun wc_count(data: u8[]): WcCounts {
 fun main(): void {
     if argv.len < 2 {
         print("usage: wc <file>\n")
-        ExitProcess(1)
+        exit(1)
     }
     let path = argv.data[1]
     let data = read_file(path)

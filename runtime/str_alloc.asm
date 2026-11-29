@@ -5,25 +5,17 @@
 _str_alloc:
     push rbp
     mov rbp, rsp
-    sub rsp, 40           ; 3 save slots (24) + alignment
+    sub rsp, 32           ; 3 save slots (24) + alignment
     mov [rbp-8], rcx      ; save src
     mov [rbp-16], rdx     ; save len
     ; Allocate header (16 bytes)
-    mov rcx, [_heap]
-    mov edx, 8
-    mov r8d, 16
-    sub rsp, 40
-    call HeapAlloc
-    add rsp, 40
+    mov rcx, 16
+    call _rt_alloc
     mov [rbp-24], rax     ; save header ptr
     ; Allocate data (len + 1 for null terminator)
-    mov rcx, [_heap]
-    mov edx, 8
-    mov r8, [rbp-16]      ; len
-    inc r8                ; +1 for null
-    sub rsp, 40
-    call HeapAlloc
-    add rsp, 40
+    mov rcx, [rbp-16]     ; len
+    inc rcx               ; +1 for null
+    call _rt_alloc
                           ; rax = data ptr
     ; Store data ptr and len in header
     mov rcx, [rbp-24]     ; rcx = header

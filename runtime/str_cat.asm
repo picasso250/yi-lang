@@ -11,17 +11,13 @@ _str_cat:
     add r8, [rdx+8]
     mov [rbp-24], r8
 
-    mov rcx, [_heap]
-    mov edx, 8
-    mov r8d, 16
-    call HeapAlloc
+    mov rcx, 16
+    call _rt_alloc
     mov [rbp-32], rax
 
-    mov rcx, [_heap]
-    mov edx, 8
-    mov r8, [rbp-24]
-    inc r8
-    call HeapAlloc
+    mov rcx, [rbp-24]
+    inc rcx
+    call _rt_alloc
     mov [rbp-40], rax
 
     mov rcx, [rbp-32]

@@ -3,6 +3,7 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -12,7 +13,8 @@ SOURCE = ROOT / "tests" / "assembler" / "reloc.yi"
 
 
 def main() -> int:
-    executable = ROOT / "build" / "yi" / "tests_assembler_reloc.yi.exe"
+    suffix = "" if sys.platform.startswith("linux") else ".exe"
+    executable = ROOT / "build" / "yi" / f"tests_assembler_reloc.yi{suffix}"
     executable.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [

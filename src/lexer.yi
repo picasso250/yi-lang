@@ -88,7 +88,7 @@ fun reject_large_literal(text: str, hex: i64): i64 {
     }
     if fits == 0 {
         print("integer literal is out of i64 range\n")
-        ExitProcess(1)
+        exit(1)
     }
     ret 0
 }
@@ -135,13 +135,13 @@ fun lex(src: str): Token[] {
                     let c = p[pos]
                     if c == 10 || c == 13 {
                         print("unterminated string\n")
-                        ExitProcess(1)
+                        exit(1)
                     }
                     if c == 92 {
                         pos = pos + 1
                         if pos >= n {
                             print("bad escape\n")
-                            ExitProcess(1)
+                            exit(1)
                         }
                         let e = p[pos]
                         if e == 110 {
@@ -160,7 +160,7 @@ fun lex(src: str): Token[] {
                             c = 0
                         } else {
                             print("bad escape\n")
-                            ExitProcess(1)
+                            exit(1)
                         }
                     }
                     buf.data[out_len] = c
@@ -170,7 +170,7 @@ fun lex(src: str): Token[] {
             }
             if scanning == 1 {
                 print("unterminated string\n")
-                ExitProcess(1)
+                exit(1)
             }
             let text = str_new(buf.data, out_len)
             pos = pos + 1
@@ -201,13 +201,13 @@ fun lex(src: str): Token[] {
                     ch_val = 0
                 } else {
                     print("bad escape\n")
-                    ExitProcess(1)
+                    exit(1)
                 }
             }
             pos = pos + 1
             if pos >= n || p[pos] != 39 {
                 print("bad char\n")
-                ExitProcess(1)
+                exit(1)
             }
             pos = pos + 1
             push_token(tokens, "CHAR", itoa(ch_val), start_line)
@@ -227,7 +227,7 @@ fun lex(src: str): Token[] {
                 }
                 if pos == digit_start {
                     print("hexadecimal literal requires at least one digit\n")
-                    ExitProcess(1)
+                    exit(1)
                 }
             } else {
                 for pos < n && is_digit(p[pos]) == 1 {
@@ -420,7 +420,7 @@ fun lex(src: str): Token[] {
         }
         if consumed == 0 && ch == 59 {
             print("unexpected semicolon\n")
-            ExitProcess(1)
+            exit(1)
         }
         if consumed == 0 && ch == 44  {
             push_token(tokens, "COMMA", ",", line)

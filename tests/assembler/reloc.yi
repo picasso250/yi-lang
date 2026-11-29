@@ -1,23 +1,23 @@
 fun main(): void {
     let image = assemble_text("section .data\nvalue:\n    dq 0\nsection .text\n    mov qword [value], 0\n    mov byte [value], 0\n")
     if image.relocs.len != 2 {
-        ExitProcess(1)
+        exit(1)
     }
     if image.relocs.data[0].addend != 0 - 4 {
-        ExitProcess(2)
+        exit(2)
     }
     if image.relocs.data[1].addend != 0 - 1 {
-        ExitProcess(3)
+        exit(3)
     }
     let forward = assemble_text("section .text\n    call aaa\n    call rbq\naaa:\n    ret\nrbq:\n    ret\n")
     if forward.relocs.data[0].symbol_index == forward.relocs.data[1].symbol_index {
-        ExitProcess(4)
+        exit(4)
     }
     if forward.relocs.data[0].symbol_index != asm_symbol_find(forward, "aaa") {
-        ExitProcess(5)
+        exit(5)
     }
     if forward.relocs.data[1].symbol_index != asm_symbol_find(forward, "rbq") {
-        ExitProcess(6)
+        exit(6)
     }
-    ExitProcess(0)
+    exit(0)
 }

@@ -2,17 +2,18 @@
 
 Yi (易) is small enough that you can read the entire native compiler — from raw ASCII source bytes to a runnable Windows PE32+ executable — in one sitting.
 
-There is no LLVM, no C transpiler, no external assembler, and no external linker. Every stage lives in six `.yi` files (4,631 lines) plus twelve tiny runtime assembly helpers (717 lines):
+There is no LLVM, no C transpiler, no external assembler, no external linker, and no libc. Every stage lives in seven `.yi` files (4,800 lines) plus eleven tiny runtime assembly files (1,167 lines):
 
 ```text
 examples/00_hello_world.yi (78 bytes)
    │
-   ▼  src/yi.yi       (144 lines)  CLI options & multi-file merge
+   ▼  src/yi.yi       (166 lines)  CLI options (--target, -o, --asm) & multi-file merge
    ▼  src/lexer.yi    (441 lines)  source text     ──▶ Token[]
-   ▼  src/parser.yi   (809 lines)  Token[]         ──▶ AstProgram
-   ▼  src/codegen.yi (1600 lines)  AstProgram      ──▶ x64 assembly (in memory)
-   ▼  src/asm.yi     (1159 lines)  x64 assembly    ──▶ ExeImage (.text, .data, relocs)
-   ▼  src/pe.yi       (478 lines)  ExeImage        ──▶ PE32+ executable (5,120 bytes)
+   ▼  src/parser.yi   (804 lines)  Token[]         ──▶ AstProgram
+   ▼  src/codegen.yi (1596 lines)  AstProgram      ──▶ OS-neutral x64 assembly (in memory)
+   ▼  src/asm.yi     (1162 lines)  x64 assembly    ──▶ ExeImage (.text, .data, relocs)
+   ├──▶ src/pe.yi     (478 lines)  ExeImage        ──▶ Windows PE32+ executable (5 KB)
+   └──▶ src/elf.yi    (153 lines)  ExeImage        ──▶ Linux static ELF64 executable (4 KB)
 ```
 
 This tour traces `examples/00_hello_world.yi` through each stage:
@@ -189,47 +190,44 @@ For `00_hello_world.yi`, the complete binary on disk is:
 
 ---
 
-## 7. Runtime Helpers — `runtime/*.asm` (12 files, 717 lines)
+## 7. Static Linux ELF64 Writer — `src/elf.yi` (153 lines)
 
-Every compiled Yi program links in the same twelve Win64-ABI-clean assembly routines (no non-volatile registers clobbered, only 11 implicit `kernel32.dll` imports):
+Targeting Linux x86-64 without `libc` or a dynamic linker is even simpler than PE32+. `elf_build_exe(image: ExeImage)` writes a 64-byte `Elf64_Ehdr` (`ET_EXEC`, `EM_X86_64`) and two W^X `PT_LOAD` program headers (`PF_R|PF_X` for headers + `.text` at `0x400000`, `PF_R|PF_W` for `.data` at the next 4 KiB page boundary), then patches the exact same `rel32` and `abs64` relocations produced by `src/asm.yi`.
 
-| File | Lines | Responsibility |
-| --- | ---: | --- |
-| `runtime/argv.asm` | 88 | Parse `GetCommandLineA()` into global `argv: str[]` (quote-aware, unbounded count) |
-| `runtime/arr_push.asm` | 87 | `_arr_reserve` (geometric growth) + `_arr_push` for 1-byte (`u8[]`) and 8-byte arrays |
-| `runtime/extend_u8.asm` | 44 | Bulk byte-span append for `extend(dst: u8[], src: u8[] \| str)` |
-| `runtime/str_alloc.asm` | 50 | Allocate 16-byte `str` header + NUL-terminated copy on Windows process heap |
-| `runtime/str_cat.asm` | 65 | String concatenation (`+`) |
-| `runtime/str_slice.asm` | 21 | Half-open `str_slice(s, start, end)` (tail-calls `_str_alloc`) |
-| `runtime/str_equal.asm` | 33 | Exact length + byte-by-byte string comparison (leaf function, embedded-NUL safe) |
-| `runtime/itoa.asm` | 91 | Signed 64-bit integer to `str` |
-| `runtime/embed.asm` | 52 | Copy embedded static bytes into a fresh mutable `u8[]` |
-| `runtime/bytes.asm` | 7 | `bytes(s)` — tail-calls `_embed_bytes` |
-| `runtime/read_file.asm` | 97 | `CreateFileA` + `GetFileSize` + `ReadFile` into `u8[]` |
-| `runtime/write_file.asm` | 82 | `CreateFileA` + `WriteFile` loop |
+For `00_hello_world.yi`, the complete static Linux binary is **4,170 bytes (~4 KB)** — zero `libc`, zero dynamic loader, executable immediately (`_write_file` automatically applies `0755` permissions whenever a written buffer begins with `\x7fELF`).
 
 ---
 
-## 8. The 1:1 Mirror & Fixed-Point Bootstrap
+## 8. Runtime Helpers — `runtime/*.asm` (11 files, 1,167 lines)
 
-`stage0/` is a pure-Python mirror of `src/` — same stages, same assembly dialect, same PE32+ layout, zero external tools:
+Nine portable x64 assembly routines handle strings, arrays, `itoa`, and embedded bytes (`arr_push`, `extend_u8`, `str_alloc`, `str_cat`, `str_slice`, `str_equal`, `itoa`, `embed`, `bytes`), calling into one of two OS adapters:
+
+- `runtime/windows_os.asm` (365 lines) — `_rt_init`, `_rt_alloc` (`HeapAlloc`), `_rt_print`, `_rt_exit`, `_file_exists`, `_host_os`, `_argv_init`, `_read_file`, `_write_file` via 10 `kernel32.dll` imports.
+- `runtime/linux_os.asm` (383 lines) — the exact same interface via raw Linux `syscall`s (`read`, `write`, `open`, `close`, `lseek`, 1 MiB `mmap` bump allocator, `fchmod`, `exit_group`), reading `argc`/`argv` straight from the kernel entry stack.
+
+Both adapters are embedded into every compiled `yi` binary via `embed("../runtime/*.asm")`, so every standalone binary natively cross-compiles both targets.
+
+---
+
+## 9. The 1:1 Mirror & Cross-OS Fixed-Point Bootstrap
+
+`stage0/` is a pure-Python mirror of `src/` — same stages, same assembly dialect, same PE32+ and ELF64 layouts, zero external tools:
 
 | Stage | Bootstrap (`stage0/`, Python) | Self-hosted (`src/`, Yi) |
 | --- | --- | --- |
-| Driver | `stage0/yi.py` (186 lines) | `src/yi.yi` (144 lines) |
+| Driver | `stage0/yi.py` (201 lines) | `src/yi.yi` (166 lines) |
 | Lexer | `stage0/lexer.py` (129 lines) | `src/lexer.yi` (441 lines) |
-| Parser & AST | `stage0/parser.py` + `ast_nodes.py` (648 lines) | `src/parser.yi` (809 lines) |
-| Codegen | `stage0/codegen.py` (994 lines) | `src/codegen.yi` (1,600 lines) |
-| Assembler | `stage0/asm.py` (540 lines) | `src/asm.yi` (1,159 lines) |
+| Parser & AST | `stage0/parser.py` + `ast_nodes.py` (648 lines) | `src/parser.yi` (804 lines) |
+| Codegen | `stage0/codegen.py` (973 lines) | `src/codegen.yi` (1,596 lines) |
+| Assembler | `stage0/asm.py` (543 lines) | `src/asm.yi` (1,162 lines) |
 | PE32+ Writer | `stage0/pe.py` (221 lines) | `src/pe.yi` (478 lines) |
-| **Total** | **2,718 lines** | **4,631 lines** |
+| ELF64 Writer | `stage0/elf.py` (118 lines) | `src/elf.yi` (153 lines) |
+| **Total** | **2,833 lines** | **4,800 lines** |
 
-Running `python build.py --clean` executes a three-generation bootstrap:
+Running `python build.py --clean` on **either Windows or Linux** executes a three-generation native bootstrap (`seed → gen1 → gen2`, asserting `gen1 == gen2`). In CI, the Windows and Linux runners also cross-compile each other and assert:
 
-1. **Seed (`build/seed/yi-seed.exe`)**: Python `stage0/yi.py` compiles `src/*.yi` in ~0.4 s.
-2. **Gen 1 (`build/gen1/yi.exe`)**: `yi-seed.exe` compiles `src/*.yi` into a 174,592-byte standalone executable (~0.10 s).
-3. **Gen 2 (`build/gen2/yi.exe`)**: `gen1/yi.exe` compiles `src/*.yi` again (~0.10 s).
-4. **Fixed-point check**: `sha256(gen1/yi.exe) == sha256(gen2/yi.exe)` must match bit-for-bit (`d59be9ffd996b9d9b4222393435d91ebd9c30d5fc6d3ce18b2f5ee8c192d698a`). Notably, replacing the earlier NASM-based stage-0 with pure-Python `asm.py`/`pe.py` converged to the **exact same SHA-256** — two independent seed toolchains reaching the identical self-hosted binary.
+- `yi.exe` built natively on Windows == `yi.exe` cross-compiled on Linux (byte-for-byte identical)
+- `yi` built natively on Linux == `yi` cross-compiled on Windows (byte-for-byte identical)
 
 ---
 
@@ -243,9 +241,8 @@ Running `python build.py --clean` executes a three-generation bootstrap:
 .\build\yi.exe -o wc.exe examples\05_wc.yi
 .\wc.exe docs\tour.md
 
-# 3. Build a 5 KB native Win32 GUI popup (direct user32.dll import)
-.\build\yi.exe -o msgbox.exe examples\06_win32_msgbox.yi
-.\msgbox.exe
+# 3. Cross-compile a 4 KB static Linux ELF64 executable from Windows
+.\build\yi.exe --target linux -o hello-linux examples\00_hello_world.yi
 
 # 4. Reproduce the clean 3-stage bootstrap fixed point from scratch
 python build.py --clean

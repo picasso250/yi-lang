@@ -16,6 +16,5 @@ _str_slice:
     mov rdx, r8
     jmp _str_alloc
 _str_slice_fail:
-    sub rsp, 40
     mov ecx, 1
-    call ExitProcess
+    call _rt_exit

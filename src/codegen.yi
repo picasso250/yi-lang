@@ -31,6 +31,7 @@ type StructInfo {
 }
 type EmitterState {
     out_path: str
+    target: str
     out_buf: u8[]
     label_counter: i64
     string_counter: i64
@@ -55,7 +56,7 @@ fun die(msg: str): i64 {
     print("Codegen error: ")
     print(msg)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret 0
 }
 fun out_s(e: EmitterState, s: str): i64 {
@@ -184,14 +185,17 @@ fun emit_runtime_helpers(e: EmitterState): i64 {
     emit_runtime(e, embed("../runtime/arr_push.asm"))
     emit_runtime(e, embed("../runtime/extend_u8.asm"))
     emit_runtime(e, embed("../runtime/itoa.asm"))
-    emit_runtime(e, embed("../runtime/argv.asm"))
-    emit_runtime(e, embed("../runtime/read_file.asm"))
-    emit_runtime(e, embed("../runtime/write_file.asm"))
+    if e.target == "linux" {
+        emit_runtime(e, embed("../runtime/linux_os.asm"))
+    } else {
+        emit_runtime(e, embed("../runtime/windows_os.asm"))
+    }
     ret 0
 }
-fun make_emitter(out_path: str): EmitterState {
+fun make_emitter(out_path: str, target: str): EmitterState {
     let e = new EmitterState
     e.out_path = out_path
+    e.target = target
     e.out_buf = new u8[]
     e.label_counter = 0
     e.string_counter = 0
@@ -294,7 +298,7 @@ fun codegen_error(message: str): i64 {
     print("codegen: ")
     print(message)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret 0
 }
 fun get_string_id(e: EmitterState, text: str): i64 {
@@ -447,7 +451,7 @@ fun find_field_info(e: EmitterState, struct_name: str, field_name: str): FieldIn
     print(".")
     print(field_name)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret new FieldInfo
 }
 fun ensure_array_layout(e: EmitterState, elem: str): i64 {
@@ -596,7 +600,13 @@ fun expr_type(e: EmitterState, expr: AstExpr): TypeInfo {
         if expr.name == "write_file" {
             ret type_i64()
         }
-        if expr.name == "extend" {
+        if expr.name == "file_exists" {
+            ret type_i64()
+        }
+        if expr.name == "host_os" {
+            ret type_str()
+        }
+        if expr.name == "extend" || expr.name == "exit" || expr.name == "print" {
             ret type_void()
         }
         let external = find_extern_index(e, expr.name)
@@ -782,18 +792,37 @@ fun emit_call_expr(e: EmitterState, expr: AstExpr): i64 {
     }
     if name == "print" {
         emit_expr(e, expr.args.data[0])
-        let tmp = temp_save_rax(e)
-        emit_mov(e, "ecx", "-11")
-        emit_call_inst(e, "GetStdHandle")
         emit_mov(e, "rcx", "rax")
-        emit_stack_load(e, "rax", tmp)
-        emit_mov(e, "rdx", "[rax]")
-        emit_mov(e, "r8", "[rax+8]")
-        out_line(e, "    lea r9, [_written]")
-        emit_inst(e, "sub rsp, 16")
-        emit_mov(e, "qword [rsp+32]", "0")
-        emit_call_inst(e, "WriteFile")
-        emit_inst(e, "add rsp, 16")
+        emit_call_inst(e, "_rt_print")
+        ret 0
+    }
+    if name == "exit" {
+        if expr.args.len != 1 {
+            codegen_error("exit expects (i64)")
+        }
+        emit_expr(e, expr.args.data[0])
+        emit_mov(e, "rcx", "rax")
+        emit_call_inst(e, "_rt_exit")
+        ret 0
+    }
+    if name == "file_exists" {
+        if expr.args.len != 1 {
+            codegen_error("file_exists expects (str)")
+        }
+        let path_type = expr_type(e, expr.args.data[0])
+        if path_type.kind != "str" {
+            codegen_error("file_exists expects (str)")
+        }
+        emit_expr(e, expr.args.data[0])
+        emit_mov(e, "rcx", "rax")
+        emit_call_inst(e, "_file_exists")
+        ret 0
+    }
+    if name == "host_os" {
+        if expr.args.len != 0 {
+            codegen_error("host_os expects no arguments")
+        }
+        emit_call_inst(e, "_host_os")
         ret 0
     }
     if name == "itoa" {
@@ -835,9 +864,7 @@ fun emit_call_expr(e: EmitterState, expr: AstExpr): i64 {
         }
         emit_expr(e, expr.args.data[0])
         emit_mov(e, "rcx", "rax")
-        emit_inst(e, "sub rsp, 8")
         emit_call_inst(e, "_read_file")
-        emit_inst(e, "add rsp, 8")
         ret 0
     }
     if name == "write_file" {
@@ -854,9 +881,7 @@ fun emit_call_expr(e: EmitterState, expr: AstExpr): i64 {
         emit_stack_load(e, "rax", slots.data[1])
         emit_mov(e, "rdx", "[rax]")
         emit_mov(e, "r8", "[rax+8]")
-        emit_inst(e, "sub rsp, 8")
         emit_call_inst(e, "_write_file")
-        emit_inst(e, "add rsp, 8")
         ret 0
     }
     if name == "push" {
@@ -966,7 +991,7 @@ fun emit_binary(e: EmitterState, expr: AstExpr): i64 {
         emit_jmp_id(e, "jl", "L", count_ok)
         emit_label_id(e, "L", count_bad)
         emit_mov(e, "ecx", "1")
-        emit_call_inst(e, "ExitProcess")
+        emit_call_inst(e, "_rt_exit")
         emit_label_id(e, "L", count_ok)
         if expr.op == "<<" {
             emit_inst(e, "shl rax, cl")
@@ -1127,12 +1152,8 @@ fun emit_cond_jump(e: EmitterState, expr: AstExpr, jump_if_true: i64, label: i64
 }
 fun emit_new(e: EmitterState, expr: AstExpr): i64 {
     let info = find_struct_info(e, expr.name)
-    emit_mov(e, "rcx", "[_heap]")
-    emit_mov(e, "edx", "8")
-    emit_mov_i(e, "r8d", info.size)
-    emit_inst(e, "sub rsp, 40")
-    emit_call_inst(e, "HeapAlloc")
-    emit_inst(e, "add rsp, 40")
+    emit_mov_i(e, "rcx", info.size)
+    emit_call_inst(e, "_rt_alloc")
     ret 0
 }
 fun emit_new_array(e: EmitterState, expr: AstExpr): i64 {
@@ -1142,12 +1163,8 @@ fun emit_new_array(e: EmitterState, expr: AstExpr): i64 {
         el_size = 1
     }
     let header_slot = 0
-    emit_mov(e, "rcx", "[_heap]")
-    emit_mov(e, "edx", "8")
-    emit_mov(e, "r8d", "24")
-    emit_inst(e, "sub rsp, 40")
-    emit_call_inst(e, "HeapAlloc")
-    emit_inst(e, "add rsp, 40")
+    emit_mov(e, "rcx", "24")
+    emit_call_inst(e, "_rt_alloc")
     header_slot = temp_save_rax(e)
     if expr.count.kind == "" {
         emit_stack_load(e, "rcx", header_slot)
@@ -1159,7 +1176,7 @@ fun emit_new_array(e: EmitterState, expr: AstExpr): i64 {
         emit_inst(e, "test rax, rax")
         emit_jmp_id(e, "jge", "L", count_ok)
         emit_mov(e, "ecx", "1")
-        emit_call_inst(e, "ExitProcess")
+        emit_call_inst(e, "_rt_exit")
         emit_label_id(e, "L", count_ok)
         emit_stack_load(e, "rcx", header_slot)
         emit_mov(e, "[rcx+8]", "rax")
@@ -1171,17 +1188,13 @@ fun emit_new_array(e: EmitterState, expr: AstExpr): i64 {
     emit_label_id(e, "L", cap_ok)
     emit_stack_load(e, "rcx", header_slot)
     emit_mov(e, "[rcx+16]", "rax")
-    emit_mov(e, "r8", "rax")
+    emit_mov(e, "rcx", "rax")
     if el_size != 1 {
-        out_s(e, "    imul r8, ")
+        out_s(e, "    imul rcx, ")
         out_i(e, el_size)
         out_nl(e)
     }
-    emit_mov(e, "rcx", "[_heap]")
-    emit_mov(e, "edx", "8")
-    emit_inst(e, "sub rsp, 40")
-    emit_call_inst(e, "HeapAlloc")
-    emit_inst(e, "add rsp, 40")
+    emit_call_inst(e, "_rt_alloc")
     emit_stack_load(e, "rcx", header_slot)
     emit_mov(e, "[rcx]", "rax")
     emit_mov(e, "rax", "rcx")
@@ -1296,7 +1309,7 @@ fun emit_return(e: EmitterState, stmt: AstStmt): i64 {
             emit_expr(e, stmt.expr)
             emit_mov(e, "ecx", "eax")
         }
-        emit_call_inst(e, "ExitProcess")
+        emit_call_inst(e, "_rt_exit")
     } else {
         if stmt.expr.kind != "" {
             emit_expr(e, stmt.expr)
@@ -1475,15 +1488,13 @@ fun emit_fn_def(e: EmitterState, fn: AstFunDef): i64 {
     e.temp_base = e.local_bytes
     if fn.name == "main" {
         emit_label(e, "_start")
+        emit_mov(e, "rcx", "rsp")
     } else {
         emit_label(e, fn.name)
     }
     emit_prologue(e)
     if fn.name == "main" {
-        emit_call_inst(e, "GetProcessHeap")
-        emit_mov(e, "[_heap]", "rax")
-        emit_call_inst(e, "_argv_init")
-        emit_mov(e, "[_argv]", "rax")
+        emit_call_inst(e, "_rt_init")
     }
     if fn.params.len > 0 {
         if type_is_u8(find_local_type(e, fn.params.data[0].name)) == 1 {
@@ -1528,7 +1539,7 @@ fun emit_fn_def(e: EmitterState, fn: AstFunDef): i64 {
     emit_block(e, fn.body)
     if fn.name == "main" {
         emit_mov(e, "ecx", "0")
-        emit_call_inst(e, "ExitProcess")
+        emit_call_inst(e, "_rt_exit")
     } else {
         emit_label_id(e, "L", e.current_ep_id)
         emit_epilogue(e)
@@ -1544,17 +1555,6 @@ fun emit_program(e: EmitterState, ast: AstProgram): i64 {
     add_func_infos(e, ast)
     collect_program_strings(e, ast)
     out_line(e, "global _start")
-    out_line(e, "extern ExitProcess")
-    out_line(e, "extern GetStdHandle")
-    out_line(e, "extern WriteFile")
-    out_line(e, "extern CreateFileA")
-    out_line(e, "extern ReadFile")
-    out_line(e, "extern SetFilePointer")
-    out_line(e, "extern CloseHandle")
-    out_line(e, "extern GetFileSize")
-    out_line(e, "extern GetCommandLineA")
-    out_line(e, "extern HeapAlloc")
-    out_line(e, "extern GetProcessHeap")
     let extern_i = 0
     for extern_i < ast.externs.len {
         out_line(e, "extern " + ast.externs.data[extern_i].name)
@@ -1563,10 +1563,6 @@ fun emit_program(e: EmitterState, ast: AstProgram): i64 {
     out_line(e, "default rel")
     out_nl(e)
     out_line(e, "section .data")
-    out_line(e, "_written:")
-    out_line(e, "    dd 0")
-    out_line(e, "_heap:")
-    out_line(e, "    dq 0")
     out_line(e, "_argv:")
     out_line(e, "    dq 0")
     let i = 0

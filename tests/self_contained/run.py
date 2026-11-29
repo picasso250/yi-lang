@@ -14,15 +14,14 @@ sys.path.insert(0, str(TESTS))
 import yi_runner
 
 
-PROGRAM = """extern "kernel32.dll" fun ExitProcess(code: i64): void
-fun main(): void {
+PROGRAM = """fun main(): void {
     let first = embed("asset.bin")
     let second = embed("asset.bin")
     first.data[0] = 42
     if second.data[0] == 42 {
-        ExitProcess(1)
+        exit(1)
     }
-    ExitProcess(first.data[0])
+    exit(first.data[0])
 }
 """
 
@@ -38,9 +37,13 @@ def compile_program(compiler: Path, isolated: Path, *args: str) -> subprocess.Co
 
 
 def main() -> int:
+    is_linux = sys.platform.startswith("linux")
+    default_out = "a.out" if is_linux else "a.exe"
+    cross_target = "windows" if is_linux else "linux"
+    cross_magic = b"MZ" if is_linux else b"\x7fELF"
     with tempfile.TemporaryDirectory() as temp:
         isolated = Path(temp)
-        compiler = isolated / "yi.exe"
+        compiler = isolated / ("yi" if is_linux else "yi.exe")
         shutil.copy2(yi_runner.compiler_path(), compiler)
 
         source_dir = isolated / "src"
@@ -48,16 +51,16 @@ def main() -> int:
         (source_dir / "main.yi").write_text(PROGRAM, encoding="utf-8")
         shutil.copy2(ROOT / "src" / "codegen.yi", source_dir / "asset.bin")
 
-        # Default compile produces a.exe in memory without leaving a.asm behind.
+        # Default compile produces a.exe (Windows) / a.out (Linux) without leaving a.asm behind.
         result = compile_program(compiler, isolated, "src/main.yi")
         if result.returncode != 0:
             print(f"  FAIL  isolated compiler failed:\n{result.stdout}\n{result.stderr[-1000:]}")
             return 1
 
-        executable = isolated / "a.exe"
+        executable = isolated / default_out
         leftover_asm = isolated / "a.asm"
         if not executable.is_file():
-            print("  FAIL  default compilation did not produce a.exe")
+            print(f"  FAIL  default compilation did not produce {default_out}")
             return 1
         if leftover_asm.exists():
             print("  FAIL  default compilation unexpectedly created a.asm")
@@ -68,8 +71,18 @@ def main() -> int:
             print(f"  FAIL  embedded byte program returned {process.returncode}, expected 42")
             return 1
 
+        # Cross-target compilation produces valid binary header for the other OS.
+        cross_out = isolated / "cross_bin"
+        result = compile_program(compiler, isolated, "--target", cross_target, "-o", str(cross_out), "src/main.yi")
+        if result.returncode != 0 or not cross_out.is_file():
+            print(f"  FAIL  --target {cross_target} failed:\n{result.stdout}\n{result.stderr[-1000:]}")
+            return 1
+        if not cross_out.read_bytes().startswith(cross_magic):
+            print(f"  FAIL  --target {cross_target} did not start with expected magic {cross_magic!r}")
+            return 1
+
         # Optional --asm dumps the generated assembly text.
-        custom = isolated / "custom.exe"
+        custom = isolated / ("custom" if is_linux else "custom.exe")
         asm_out = isolated / "custom.asm"
         result = compile_program(compiler, isolated, "-o", str(custom), "--asm", str(asm_out), "src/main.yi")
         if result.returncode != 0 or not custom.is_file() or not asm_out.is_file():
@@ -80,7 +93,7 @@ def main() -> int:
             return 1
 
         # Missing flag arguments must fail cleanly.
-        for bad_flag in ("-o", "--asm"):
+        for bad_flag in ("-o", "--asm", "--target"):
             result = compile_program(compiler, isolated, bad_flag)
             if result.returncode == 0:
                 print(f"  FAIL  missing {bad_flag} path was accepted")

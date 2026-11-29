@@ -8,24 +8,16 @@ _embed_bytes:
     mov [rbp-8], rcx
     mov [rbp-16], rdx
 
-    mov rcx, [_heap]
-    mov edx, 8
-    mov r8d, 24
-    sub rsp, 40
-    call HeapAlloc
-    add rsp, 40
+    mov rcx, 24
+    call _rt_alloc
     mov [rbp-24], rax
 
-    mov r8, [rbp-16]
-    test r8, r8
+    mov rcx, [rbp-16]
+    test rcx, rcx
     jnz _embed_bytes_have_size
-    mov r8, 1
+    mov rcx, 1
 _embed_bytes_have_size:
-    mov rcx, [_heap]
-    mov edx, 8
-    sub rsp, 40
-    call HeapAlloc
-    add rsp, 40
+    call _rt_alloc
     mov [rbp-32], rax
 
     mov rcx, [rbp-24]

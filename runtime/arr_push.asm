@@ -21,11 +21,9 @@ _arr_reserve_grow:
     jmp _arr_reserve_grow
 _arr_reserve_alloc:
     mov [rbp-32], rax       ; new cap
-    mov r8, rax
-    imul r8, [rbp-24]       ; new_cap * elem_size
-    mov rcx, [_heap]
-    mov edx, 8              ; HEAP_ZERO_MEMORY
-    call HeapAlloc
+    mov rcx, rax
+    imul rcx, [rbp-24]      ; new_cap * elem_size
+    call _rt_alloc
 
     mov rcx, [rbp-8]
     mov r8, [rcx]           ; old data

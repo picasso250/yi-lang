@@ -1,5 +1,3 @@
-extern "kernel32.dll" fun ExitProcess(code: i64): void
-
 #
 # Yi's private NASM-subset assembler. It accepts only code emitted by
 # codegen.yi and runtime/*.asm.
@@ -45,7 +43,7 @@ fun asm_die(msg: str): i64 {
     print("assembler: ")
     print(msg)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret 0
 }
 fun asm_slice(s: str, start: i64, end: i64): str {
@@ -964,6 +962,11 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
     if name == "cqo" && count == 0 {
         asm_byte(image, 72)
         asm_byte(image, 153)
+        ret 0
+    }
+    if name == "syscall" && count == 0 {
+        asm_byte(image, 15)
+        asm_byte(image, 5)
         ret 0
     }
     if name == "rep" && count == 1 && a.kind == 4 && a.symbol == "stosd" {

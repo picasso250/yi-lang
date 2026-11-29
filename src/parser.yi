@@ -1,6 +1,3 @@
-extern "kernel32.dll" fun CreateFileA(path: i64, access: i64, share: i64, security: i64, creation: i64, flags: i64, template: i64): i64
-extern "kernel32.dll" fun CloseHandle(handle: i64): i64
-
 #
 # Yi self-hosted recursive-descent parser.
 #
@@ -142,7 +139,7 @@ fun parse_error(line: i64, msg: str): i64 {
     print(": ")
     print(msg)
     print("\n")
-    ExitProcess(1)
+    exit(1)
     ret 1
 }
 fun expect(p: Parser, kind: str): Token {
@@ -157,7 +154,7 @@ fun expect(p: Parser, kind: str): Token {
         print("('")
         print(t.text)
         print("')\n")
-        ExitProcess(1)
+        exit(1)
     }
     ret t
 }
@@ -646,7 +643,7 @@ fun embed_resolve_path(source_path: str, path: str): str {
         i = i - 1
         if source_path.data[i] == 47 || source_path.data[i] == 92 {
             if i == 0 {
-                ret path
+                ret "/" + path
             }
             ret str_new(source_path.data, i) + "/" + path
         }
@@ -655,11 +652,9 @@ fun embed_resolve_path(source_path: str, path: str): str {
 }
 fun read_embed(source_path: str, path: str, line: i64): str {
     let resolved = embed_resolve_path(source_path, path)
-    let handle = CreateFileA(resolved.data, 2147483648, 1, 0, 3, 128, 0)
-    if handle == 0 - 1 {
+    if file_exists(resolved) == 0 {
         parse_error(line, "embed file not found: " + path)
     }
-    CloseHandle(handle)
     let data = read_file(resolved)
     ret str_new(data.data, data.len)
 }

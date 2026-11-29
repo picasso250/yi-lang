@@ -12,6 +12,7 @@ ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
 import yi_runner
 
+IS_LINUX = sys.platform.startswith("linux")
 BUNDLE_SOURCE = ROOT / "build" / "tests" / "e2e_bundle.yi"
 MAIN_PATTERN = re.compile(r"^fun main(?=\s*\()", re.MULTILINE)
 DECL_PATTERN = re.compile(r"^(?:fun|type)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
@@ -22,15 +23,28 @@ def case_symbol(source: Path) -> str:
     return f"__e2e_case_{source.stem}"
 
 
+def has_windows_only_externs(source: Path) -> bool:
+    text = source.read_text(encoding="utf-8")
+    for match in EXTERN_PATTERN.finditer(text):
+        name = match.group(0).split(" fun ", 1)[1].split("(", 1)[0]
+        if name != "ExitProcess":
+            return True
+    return False
+
+
 def write_bundle(cases: list[Path]) -> None:
     declarations = {}
     imports = {}
     parts = []
+    if IS_LINUX:
+        parts.append("fun ExitProcess(code: i64): void {\n    exit(code)\n}\n")
     for source in cases:
         text = source.read_text(encoding="utf-8")
         def take_extern(match):
             declaration = match.group(0)
             name = declaration.split(" fun ", 1)[1].split("(", 1)[0]
+            if IS_LINUX and name == "ExitProcess":
+                return ""
             prior = imports.get(name)
             if prior is not None and prior != declaration:
                 raise RuntimeError(f"conflicting extern declarations of {name}")
@@ -54,7 +68,7 @@ def write_bundle(cases: list[Path]) -> None:
     dispatcher = [
         "fun main(): void {",
         "    if argv.len < 2 {",
-        "        ExitProcess(126)",
+        "        exit(126)",
         "    }",
         "    let case_name = argv.data[argv.len - 1]",
         "    argv.len = argv.len - 1",
@@ -64,15 +78,16 @@ def write_bundle(cases: list[Path]) -> None:
             (
                 f'    if case_name == "{source.stem}" {{',
                 f"        {case_symbol(source)}()",
-                "        ExitProcess(0)",
+                "        exit(0)",
                 "    }",
             )
         )
-    dispatcher.extend(("    ExitProcess(127)", "}"))
+    dispatcher.extend(("    exit(127)", "}"))
     parts.append("\n".join(dispatcher) + "\n")
 
     BUNDLE_SOURCE.parent.mkdir(parents=True, exist_ok=True)
-    BUNDLE_SOURCE.write_text("\n".join(imports.values()) + "\n" + "\n".join(parts), encoding="utf-8")
+    header = ("\n".join(imports.values()) + "\n") if imports else ""
+    BUNDLE_SOURCE.write_text(header + "\n".join(parts), encoding="utf-8")
 
 
 def compile_bundle(cases: list[Path]) -> Path:
@@ -88,14 +103,16 @@ def compile_bundle(cases: list[Path]) -> Path:
         timeout=60,
     )
     if result.returncode != 0:
-        raise RuntimeError(f"bundle compile failed:\n{result.stderr[:1000]}")
+        raise RuntimeError(f"bundle compile failed:\n{(result.stdout + result.stderr)[:1000]}")
     if not executable.is_file():
         raise RuntimeError(f"bundle compiler produced no executable: {executable}")
     return executable
 
 
 def main() -> int:
-    cases = sorted((Path(__file__).parent / "pass").glob("*.yi"))
+    all_cases = sorted((Path(__file__).parent / "pass").glob("*.yi"))
+    cases = [c for c in all_cases if not (IS_LINUX and has_windows_only_externs(c))]
+    skipped = len(all_cases) - len(cases)
     try:
         executable = compile_bundle(cases)
     except Exception as error:
@@ -117,7 +134,8 @@ def main() -> int:
             ok, detail = False, f"exception: {error}"
         print(f"  {'PASS' if ok else 'FAIL':5}  {source.name:32}  {detail}")
         failed += not ok
-    print(f"\n{len(cases) - failed} passed, {failed} failed")
+    extra = f", {skipped} skipped (Windows-only DLL)" if skipped else ""
+    print(f"\n{len(cases) - failed} passed, {failed} failed{extra}")
     return 1 if failed else 0
 
 

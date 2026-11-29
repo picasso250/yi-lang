@@ -11,10 +11,11 @@ import subprocess
 import sys
 
 
+IS_LINUX = sys.platform.startswith("linux")
 ROOT = Path(__file__).resolve().parents[1]
 STAGE0 = ROOT / "stage0" / "yi.py"
 BUNDLE_SOURCE = ROOT / "build" / "tests" / "stage0_bundle.yi"
-BUNDLE_EXE = ROOT / "build" / "tests" / "stage0_bundle.exe"
+BUNDLE_EXE = ROOT / "build" / "tests" / ("stage0_bundle" if IS_LINUX else "stage0_bundle.exe")
 MAIN_PATTERN = re.compile(r"^fun main(?=\s*\()", re.MULTILINE)
 DECL_PATTERN = re.compile(r"^(?:fun|type)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 EXTERN_PATTERN = re.compile(
@@ -80,16 +81,29 @@ def case_symbol(source: Path) -> str:
     return f"__test_{source.stem}"
 
 
+def has_windows_only_externs(source: Path) -> bool:
+    text = source.read_text(encoding="utf-8")
+    for match in EXTERN_PATTERN.finditer(text):
+        name = match.group(0).split(" fun ", 1)[1].split("(", 1)[0]
+        if name != "ExitProcess":
+            return True
+    return False
+
+
 def write_bundle(all_cases: list[tuple[str, Path]]) -> None:
     declarations = {}
     imports = {}
     parts = []
+    if IS_LINUX:
+        parts.append("fun ExitProcess(code: i64): void {\n    exit(code)\n}\n")
     for suite, source in all_cases:
         text = rewrite_embeds(source.read_text(encoding="utf-8"), source)
 
         def take_extern(match):
             declaration = match.group(0)
             name = declaration.split(" fun ", 1)[1].split("(", 1)[0]
+            if IS_LINUX and name == "ExitProcess":
+                return ""
             prior = imports.get(name)
             if prior is not None and prior != declaration:
                 raise RuntimeError(f"conflicting extern declarations of {name}")
@@ -112,7 +126,7 @@ def write_bundle(all_cases: list[tuple[str, Path]]) -> None:
     dispatcher = [
         "fun main(): void {",
         "    if argv.len < 2 {",
-        "        ExitProcess(126)",
+        "        exit(126)",
         "    }",
         "    let case_name = argv.data[argv.len - 1]",
     ]
@@ -120,14 +134,15 @@ def write_bundle(all_cases: list[tuple[str, Path]]) -> None:
         dispatcher.extend((
             f'    if case_name == "{source.stem}" {{',
             f"        {case_symbol(source)}()",
-            "        ExitProcess(0)",
+            "        exit(0)",
             "    }",
         ))
-    dispatcher.extend(("    ExitProcess(127)", "}"))
+    dispatcher.extend(("    exit(127)", "}"))
     parts.append("\n".join(dispatcher) + "\n")
 
     BUNDLE_SOURCE.parent.mkdir(parents=True, exist_ok=True)
-    BUNDLE_SOURCE.write_text("\n".join(imports.values()) + "\n" + "\n".join(parts), encoding="utf-8")
+    header = ("\n".join(imports.values()) + "\n") if imports else ""
+    BUNDLE_SOURCE.write_text(header + "\n".join(parts), encoding="utf-8")
 
 
 def compile_bundle(all_cases: list[tuple[str, Path]]) -> Path:
@@ -169,7 +184,9 @@ def run_case(source: Path, executable: Path) -> tuple[bool, str]:
 
 
 def main() -> int:
-    all_cases = cases()
+    discovered = cases()
+    all_cases = [(suite, src) for suite, src in discovered if not (IS_LINUX and has_windows_only_externs(src))]
+    win_skipped = len(discovered) - len(all_cases)
     try:
         executable = compile_bundle(all_cases)
     except Exception as error:
@@ -194,7 +211,7 @@ def main() -> int:
         else:
             failed += 1
         print(f"  {status:5}  {suite}/{source.name:30}  {detail}")
-    print(f"\n{passed} passed, {failed} failed, {skipped} skipped")
+    print(f"\n{passed} passed, {failed} failed, {skipped + win_skipped} skipped")
     return 1 if failed else 0
 
 

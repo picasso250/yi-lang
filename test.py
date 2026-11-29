@@ -11,7 +11,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent
-COMPILER = ROOT / "build" / "yi.exe"
+COMPILER = ROOT / "build" / ("yi" if sys.platform.startswith("linux") else "yi.exe")
 SELF_HOSTED_SUITES = ("self_contained", "examples", "e2e", "assembler")
 
 

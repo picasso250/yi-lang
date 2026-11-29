@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -61,7 +62,8 @@ def clean_test_paths(paths: list[str]) -> None:
 def output_path(source: Path) -> Path:
     relative = source.resolve().relative_to(ROOT).as_posix()
     safe = relative.replace("/", "_")
-    return ROOT / "build" / "yi" / f"{safe}.exe"
+    suffix = "" if sys.platform.startswith("linux") else ".exe"
+    return ROOT / "build" / "yi" / f"{safe}{suffix}"
 
 
 def run_compiled_case(

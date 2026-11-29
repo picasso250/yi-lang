@@ -1,0 +1,153 @@
+# Minimal deterministic static Linux x86-64 ELF64 writer for ExeImage.
+fun elf_die(msg: str): i64 {
+    print("elf: ")
+    print(msg)
+    print("\n")
+    exit(1)
+    ret 0
+}
+fun elf_align(value: i64, alignment: i64): i64 {
+    ret ((value + alignment - 1) / alignment) * alignment
+}
+fun elf_byte(out: u8[], value: i64): i64 {
+    push(out, value)
+    ret 0
+}
+fun elf_u16(out: u8[], value: i64): i64 {
+    elf_byte(out, value)
+    elf_byte(out, value >> 8)
+    ret 0
+}
+fun elf_u32(out: u8[], value: i64): i64 {
+    elf_u16(out, value)
+    elf_u16(out, value >> 16)
+    ret 0
+}
+fun elf_u64(out: u8[], value: i64): i64 {
+    elf_u32(out, value)
+    elf_u32(out, value >> 32)
+    ret 0
+}
+fun elf_patch_u32(out: u8[], off: i64, value: i64): i64 {
+    out.data[off] = value
+    out.data[off + 1] = value >> 8
+    out.data[off + 2] = value >> 16
+    out.data[off + 3] = value >> 24
+    ret 0
+}
+fun elf_patch_u64(out: u8[], off: i64, value: i64): i64 {
+    elf_patch_u32(out, off, value)
+    elf_patch_u32(out, off + 4, value >> 32)
+    ret 0
+}
+fun elf_zero(out: u8[], count: i64): i64 {
+    let i = 0
+    for i < count {
+        elf_byte(out, 0)
+        i = i + 1
+    }
+    ret 0
+}
+fun elf_symbol_va(sym: AsmSymbol, data_va: i64): i64 {
+    if sym.section == 1 {
+        ret 0x400100 + sym.offset
+    }
+    if sym.section == 2 {
+        ret data_va + sym.offset
+    }
+    elf_die("symbol has no section: " + sym.name)
+    ret 0
+}
+fun elf_patch_relocs(image: ExeImage, data_va: i64): i64 {
+    let i = 0
+    for i < image.relocs.len {
+        let r = image.relocs.data[i]
+        if r.symbol_index < 0 || r.symbol_index >= image.symbols.len {
+            elf_die("invalid relocation symbol index")
+        }
+        let sym = image.symbols.data[r.symbol_index]
+        if sym.external == 1 {
+            elf_die("extern DLL symbol not supported on linux target: " + sym.name)
+        }
+        let target = elf_symbol_va(sym, data_va)
+        let source_va = 0x400100
+        let out = image.text
+        if r.section == 2 {
+            source_va = data_va
+            out = image.data
+        }
+        if r.kind == 1 || r.kind == 2 {
+            if r.offset < 0 || r.offset + 4 > out.len {
+                elf_die("rel32 offset out of bounds")
+            }
+            elf_patch_u32(out, r.offset, target + r.addend - (source_va + r.offset + 4))
+        } else if r.kind == 3 {
+            if r.offset < 0 || r.offset + 8 > out.len {
+                elf_die("abs64 offset out of bounds")
+            }
+            elf_patch_u64(out, r.offset, target + r.addend)
+        } else {
+            elf_die("unknown relocation kind")
+        }
+        i = i + 1
+    }
+    ret 0
+}
+fun elf_phdr(out: u8[], flags: i64, offset: i64, size: i64): i64 {
+    let vaddr = 0x400000 + offset
+    elf_u32(out, 1)             # p_type: PT_LOAD
+    elf_u32(out, flags)         # p_flags
+    elf_u64(out, offset)        # p_offset
+    elf_u64(out, vaddr)         # p_vaddr
+    elf_u64(out, vaddr)         # p_paddr
+    elf_u64(out, size)          # p_filesz
+    elf_u64(out, size)          # p_memsz
+    elf_u64(out, 0x1000)        # p_align
+    ret 0
+}
+fun elf_build_exe(image: ExeImage): u8[] {
+    let text_end = 0x100 + image.text.len
+    let data_off = elf_align(text_end, 0x1000)
+    let data_va = 0x400000 + data_off
+    elf_patch_relocs(image, data_va)
+
+    let out = new u8[]
+    # Elf64_Ehdr (64 bytes)
+    elf_byte(out, 0x7F)
+    elf_byte(out, 0x45)         # 'E'
+    elf_byte(out, 0x4C)         # 'L'
+    elf_byte(out, 0x46)         # 'F'
+    elf_byte(out, 2)            # ELFCLASS64
+    elf_byte(out, 1)            # ELFDATA2LSB
+    elf_byte(out, 1)            # EV_CURRENT
+    elf_zero(out, 9)            # OSABI + padding
+    elf_u16(out, 2)             # e_type: ET_EXEC
+    elf_u16(out, 0x3E)          # e_machine: EM_X86_64
+    elf_u32(out, 1)             # e_version: EV_CURRENT
+    elf_u64(out, 0x400100 + image.entry_offset)  # e_entry
+    elf_u64(out, 64)            # e_phoff
+    elf_u64(out, 0)             # e_shoff
+    elf_u32(out, 0)             # e_flags
+    elf_u16(out, 64)            # e_ehsize
+    elf_u16(out, 56)            # e_phentsize
+    elf_u16(out, 2)             # e_phnum
+    elf_u16(out, 0)             # e_shentsize
+    elf_u16(out, 0)             # e_shnum
+    elf_u16(out, 0)             # e_shstrndx
+
+    # Program headers: Segment 0 (RX headers + .text), Segment 1 (RW .data)
+    elf_phdr(out, 5, 0, text_end)
+    elf_phdr(out, 6, data_off, image.data.len)
+
+    # Pad headers to 0x100, emit .text, pad to page boundary, emit .data
+    elf_zero(out, 0x100 - out.len)
+    extend(out, image.text)
+    elf_zero(out, data_off - out.len)
+    extend(out, image.data)
+    ret out
+}
+fun elf_write_exe(path: str, image: ExeImage): i64 {
+    let out = elf_build_exe(image)
+    write_file(path, out)
+    ret out.len
+}

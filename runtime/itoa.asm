@@ -4,7 +4,7 @@
 _itoa:
     push rbp
     mov rbp, rsp
-    sub rsp, 88           ; 48 (saves) + 32 (temp) + 8 (align)
+    sub rsp, 96           ; 48 (saves) + 32 (temp) + 16 (align)
     mov r8, 0             ; sign flag
     mov rax, rcx
     test rax, rax
@@ -38,25 +38,17 @@ _itoa:
     mov [rbp-24], r11     ; save digit count (volatile)
     mov [rbp-32], r8      ; save sign flag
     ; Allocate header (16 bytes)
-    mov rcx, [_heap]
-    mov edx, 8
-    mov r8d, 16
-    sub rsp, 40
-    call HeapAlloc
-    add rsp, 40
+    mov rcx, 16
+    call _rt_alloc
     mov [rbp-8], rax      ; save header
     ; Compute total len
-    mov r8, [rbp-24]       ; digit count
-    add r8, [rbp-32]       ; + sign flag
+    mov rcx, [rbp-24]     ; digit count
+    add rcx, [rbp-32]     ; + sign flag
+    mov [rbp-40], rcx     ; save total len
     ; Allocate data (total len + 1)
-    mov rcx, [_heap]
-    mov edx, 8
-    push r8               ; save total len
-    inc r8                ; +1 for null
-    sub rsp, 40
-    call HeapAlloc
-    add rsp, 40
-    pop rdx               ; rdx = total len
+    inc rcx               ; +1 for null
+    call _rt_alloc
+    mov rdx, [rbp-40]     ; rdx = total len
     mov rcx, [rbp-8]
     mov [rcx], rax        ; header.data = data
     mov [rcx+8], rdx      ; header.len = total len
