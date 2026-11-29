@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  bootstrap-and-test:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install NASM (needed for stage-0 seed only)
+        shell: pwsh
+        run: |
+          choco install nasm -y --no-progress
+          $nasm = @(
+            "C:\Program Files\NASM\nasm.exe",
+            "C:\ProgramData\chocolatey\bin\nasm.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $nasm) { throw "nasm.exe not found after install" }
+          "YI_NASM=$nasm" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & $nasm -v
+
+      - name: Bootstrap, verify fixed point, and run all test suites
+        shell: pwsh
+        run: python test.py
+
+      - name: Smoke test standalone yi.exe
+        shell: pwsh
+        run: |
+          .\build\yi.exe -o .\build\hello.exe .\examples\00_hello_world.yi
+          $out = .\build\hello.exe
+          Write-Host "Output: $out"
+          if ($out -ne "Hello, Yi!") { throw "Unexpected output: $out" }
+
+      - name: Upload yi.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yi-windows-x64
+          path: build/yi.exe
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $hash = (Get-FileHash .\build\yi.exe -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item .\build\yi.exe).Length
+          $notes = "Standalone self-hosted Windows x64 compiler (`yi.exe`, $size bytes, byte-identical fixed point).`n`nSHA-256: ``$hash``"
+          gh release create $tag .\build\yi.exe --title "Yi $tag" --notes $notes

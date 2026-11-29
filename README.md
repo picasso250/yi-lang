@@ -13,6 +13,32 @@ gen1/yi.exe            ──▶  gen2/yi.exe  (byte-identical SHA-256)
 
 Once bootstrapped, a single **170 KB** standalone `yi.exe` compiles `.yi` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.10 seconds** to a byte-identical fixed point.
 
+## What Yi looks like
+
+```yi
+type Item {
+    label: str
+    value: i64
+}
+
+fun main(): void {
+    let items = new Item[]
+    let i = 1
+    for i <= 3 {
+        let item = new Item
+        item.label = "step " + itoa(i)
+        item.value = i * 10
+        push(items, item)
+        i = i + 1
+    }
+    i = 0
+    for i < items.len {
+        print(items.data[i].label + " = " + itoa(items.data[i].value) + "\n")
+        i = i + 1
+    }
+}
+```
+
 ## Why this exists
 
 Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang) or shell out to an external assembler and linker. **Yi** keeps the entire native toolchain small enough to read in an afternoon:
@@ -79,3 +105,7 @@ To keep the full native self-hosting chain easy to read and verify, the language
 
 - [Language reference](docs/language.md) — syntax, types, builtins, `extern` Win32 FFI, and `embed()`
 - [Implementation notes](docs/implementation.md) — pipeline, ABI, memory layout, and bootstrap contract
+
+## License
+
+[MIT](LICENSE)
