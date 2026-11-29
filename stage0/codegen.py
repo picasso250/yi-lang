@@ -701,11 +701,13 @@ class Emitter:
             elif name == "push":
                 self.emit_push(args)
             elif name == "extend":
+                if (len(args) != 2 or self._expr_type(args[0]) != "&_arr_u8"
+                        or self._expr_type(args[1]) not in ("&_arr_u8", "&str")):
+                    raise RuntimeError("extend expects (u8[], u8[] | str)")
                 slots = self._spill_args(args)
                 self.emit_stack_load("rcx", slots[0])
                 self.emit_stack_load("rdx", slots[1])
                 self.emit_call_inst("_extend_u8")
-                self.emit("    xor eax, eax")
             return
 
         if len(args) > 4:

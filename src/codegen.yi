@@ -59,21 +59,14 @@ fun die(msg: str): i64 {
     ret 0
 }
 fun out_s(e: EmitterState, s: str): i64 {
-    let bs = bytes(s)
-    extend(e.out_buf, bs)
+    extend(e.out_buf, s)
     ret 0
 }
 fun out_i(e: EmitterState, n: i64): i64 {
-    let text = itoa(n)
-    let bs = bytes(text)
-    extend(e.out_buf, bs)
-    ret 0
+    ret out_s(e, itoa(n))
 }
 fun out_nl(e: EmitterState): i64 {
-    let s = "\n"
-    let bs = bytes(s)
-    extend(e.out_buf, bs)
-    ret 0
+    ret out_s(e, "\n")
 }
 fun out_line(e: EmitterState, s: str): i64 {
     out_s(e, s)
@@ -880,11 +873,21 @@ fun emit_call_expr(e: EmitterState, expr: AstExpr): i64 {
         ret 0
     }
     if name == "extend" {
+        if expr.args.len != 2 {
+            codegen_error("extend expects (u8[], u8[] | str)")
+        }
+        let dst_type = expr_type(e, expr.args.data[0])
+        let src_type = expr_type(e, expr.args.data[1])
+        if dst_type.kind != "array" || dst_type.name != "u8" {
+            codegen_error("extend expects (u8[], u8[] | str)")
+        }
+        if src_type.kind != "str" && (src_type.kind != "array" || src_type.name != "u8") {
+            codegen_error("extend expects (u8[], u8[] | str)")
+        }
         let slots = spill_args(e, expr.args)
         emit_stack_load(e, "rcx", slots.data[0])
         emit_stack_load(e, "rdx", slots.data[1])
         emit_call_inst(e, "_extend_u8")
-        emit_inst(e, "xor eax, eax")
         ret 0
     }
     if expr.args.len > 4 {

@@ -78,19 +78,11 @@ fun pe_pad(out: u8[], alignment: i64, value: i64): i64 {
     ret 0
 }
 fun pe_append(out: u8[], src: u8[]): i64 {
-    let i = 0
-    for i < src.len {
-        pe_byte(out, src.data[i])
-        i = i + 1
-    }
+    extend(out, src)
     ret 0
 }
 fun pe_append_str(out: u8[], text: str): i64 {
-    let i = 0
-    for i < text.len {
-        pe_byte(out, text.data[i])
-        i = i + 1
-    }
+    extend(out, text)
     ret 0
 }
 fun pe_hex_digit(c: i64): i64 {

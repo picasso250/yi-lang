@@ -1,0 +1,61 @@
+# EXIT: 0
+# STDOUT: span-ok
+extern "kernel32.dll" fun ExitProcess(code: i64): void
+
+fun main(): void {
+    # Non-empty destination, no growth needed (cap >= needed)
+    let buf = new u8[16]
+    buf.len = 2
+    buf.data[0] = 'h'
+    buf.data[1] = 'i'
+    let empty = ""
+    extend(buf, empty)
+    if buf.len != 2 || buf.data[0] != 'h' || buf.data[1] != 'i' {
+        ExitProcess(1)
+    }
+    let lit = "!"
+    extend(buf, lit)
+    if buf.len != 3 || buf.data[2] != '!' {
+        ExitProcess(2)
+    }
+
+    # Growth path with static literal + heap string + embedded NUL
+    let grow_buf = new u8[]
+    let static_s = "abc"
+    let dyn_s = "de" + "fg"
+    let nul_s = "x\0y"
+    extend(grow_buf, static_s)
+    extend(grow_buf, dyn_s)
+    extend(grow_buf, nul_s)
+    # Exact byte count: 3 + 4 + 3 = 10 (no trailing NULs included)
+    if grow_buf.len != 10 {
+        ExitProcess(3)
+    }
+    if grow_buf.data[0] != 'a' || grow_buf.data[6] != 'g' || grow_buf.data[7] != 'x' || grow_buf.data[8] != 0 || grow_buf.data[9] != 'y' {
+        ExitProcess(4)
+    }
+
+    # Mutating dst must not mutate source string
+    grow_buf.data[0] = 'Z'
+    if static_s.data[0] != 'a' || static_s.len != 3 {
+        ExitProcess(5)
+    }
+
+    # Array self-extension still works across growth
+    let self_buf = new u8[]
+    extend(self_buf, "123")
+    extend(self_buf, self_buf)
+    extend(self_buf, self_buf)
+    if str_new(self_buf.data, self_buf.len) != "123123123123" {
+        ExitProcess(6)
+    }
+
+    # bytes(s) remains an independent mutable copy
+    let copy_buf = bytes(static_s)
+    copy_buf.data[0] = 'Q'
+    if static_s.data[0] != 'a' || copy_buf.data[0] != 'Q' {
+        ExitProcess(7)
+    }
+
+    print("span-ok\n")
+}

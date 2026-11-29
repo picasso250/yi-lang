@@ -11,7 +11,7 @@ yi-seed.exe            ──▶  gen1/yi.exe  (170 KB, zero external tools)
 gen1/yi.exe            ──▶  gen2/yi.exe  (byte-identical SHA-256)
 ```
 
-Once bootstrapped, a single **170 KB** standalone `yi.exe` compiles `.yi` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.15 seconds** to a byte-identical fixed point.
+Once bootstrapped, a single **170 KB** standalone `yi.exe` compiles `.yi` source directly into deterministic Windows PE32+ executables (a Hello World `.exe` is **5 KB**) and recompiles itself in **~0.10 seconds** to a byte-identical fixed point.
 
 ## Why this exists
 
@@ -19,9 +19,9 @@ Most minimal self-hosting compilers either transpile to C (relying on GCC/Clang)
 
 | Component | Files | Lines | Role |
 | --- | --- | ---: | --- |
-| [`stage0/`](stage0/) | 6 `.py` | ~2,492 | Python bootstrap compiler + pure-Python COFF→PE32+ linker (`link.py`) |
-| [`src/`](src/) | 6 `.yi` | ~4,636 | Self-hosted compiler: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
-| [`runtime/`](runtime/) | 12 `.asm` | ~716 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `yi.exe` |
+| [`stage0/`](stage0/) | 6 `.py` | ~2,494 | Python bootstrap compiler + pure-Python COFF→PE32+ linker (`link.py`) |
+| [`src/`](src/) | 6 `.yi` | ~4,631 | Self-hosted compiler: lexer, parser, x64 codegen, x64 assembler, PE32+ writer |
+| [`runtime/`](runtime/) | 12 `.asm` | ~717 | Tiny Windows x64 helpers (strings, arrays, file I/O, argv), embedded into `yi.exe` |
 
 ## Quick start (Windows x64)
 
@@ -35,7 +35,7 @@ No MSVC, no MinGW/GCC, no Windows SDK, and no `pip` packages are needed.
 # 1. Bootstrap stage0 -> seed -> gen1 == gen2 (fixed-point check)
 python build.py
 
-# 2. Run all tests (stage0 surface + 56 stage0 e2e + fixed point + self-hosted suites)
+# 2. Run all tests (stage0 surface + 57 stage0 e2e + fixed point + self-hosted suites)
 python test.py
 
 # 3. Compile and run an example using the standalone self-hosted compiler
@@ -62,9 +62,9 @@ Start with [`src/`](src/) to see the complete self-hosted pipeline:
 1. [`src/yi.yi`](src/yi.yi) (~144 lines) — CLI driver and multi-file AST merge
 2. [`src/lexer.yi`](src/lexer.yi) (~441 lines) — hand-written ASCII lexer
 3. [`src/parser.yi`](src/parser.yi) (~809 lines) — recursive-descent parser and AST records
-4. [`src/codegen.yi`](src/codegen.yi) (~1,597 lines) — AST to private x64 assembly text + `embed()` runtime
+4. [`src/codegen.yi`](src/codegen.yi) (~1,600 lines) — AST to private x64 assembly text + `embed()` runtime
 5. [`src/asm.yi`](src/asm.yi) (~1,159 lines) — x86-64 instruction encoder with hash-interned symbols
-6. [`src/pe.yi`](src/pe.yi) (~486 lines) — deterministic PE32+ executable & import-table writer
+6. [`src/pe.yi`](src/pe.yi) (~478 lines) — deterministic PE32+ executable & import-table writer
 
 ## Intentional scope & non-goals
 

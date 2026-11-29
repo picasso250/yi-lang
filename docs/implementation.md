@@ -9,8 +9,8 @@ gen1/yi.exe            ──▶ build/gen2/yi.exe
 assert bytes(gen1) == bytes(gen2)
 ```
 
-- **Stage-0 (`stage0/`)** is a ~2,492-line Python compiler that parses `.yi` files, emits NASM x64 assembly, runs NASM to produce a COFF `.obj`, and links it into a Windows PE32+ executable using its own pure-Python linker (`stage0/link.py`, handling both `REL32` and `ADDR64` relocations). It exists solely to produce the initial `yi-seed.exe`.
-- **Self-hosted compiler (`src/`)** is a ~4,636-line Yi program compiled from 6 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`). After `yi-seed.exe` exists, NASM and Python are no longer involved in compilation.
+- **Stage-0 (`stage0/`)** is a ~2,494-line Python compiler that parses `.yi` files, emits NASM x64 assembly, runs NASM to produce a COFF `.obj`, and links it into a Windows PE32+ executable using its own pure-Python linker (`stage0/link.py`, handling both `REL32` and `ADDR64` relocations). It exists solely to produce the initial `yi-seed.exe`.
+- **Self-hosted compiler (`src/`)** is a ~4,631-line Yi program compiled from 6 files (`yi.yi`, `lexer.yi`, `parser.yi`, `codegen.yi`, `asm.yi`, `pe.yi`). After `yi-seed.exe` exists, NASM and Python are no longer involved in compilation.
 
 ## Self-hosted pipeline
 
@@ -39,7 +39,7 @@ assert bytes(gen1) == bytes(gen2)
 
 ## Runtime helpers (`runtime/*.asm`)
 
-Twelve small Win64-ABI-clean x64 assembly routines (~716 lines total) implement byte-defined string equality (`_str_equal`), shared array capacity growth (`_arr_reserve`, `_arr_push`, `_extend_u8`), heap strings (`_str_alloc`, `_str_cat`, `_str_slice`, `_itoa`), byte buffers (`_embed_bytes`, `_bytes`), Windows command-line parsing (`_argv_init`), and `CreateFileA`/`ReadFile`/`WriteFile` I/O. Both `stage0` and `src/` share the exact same `runtime/` files; `src/codegen.yi` embeds them into the compiled `yi.exe` binary so the compiler is completely self-contained.
+Twelve small Win64-ABI-clean x64 assembly routines (~717 lines total) implement byte-defined string equality (`_str_equal`), shared array capacity growth (`_arr_reserve`, `_arr_push`, `_extend_u8` accepting any read-only `{ data, len }` byte span), heap strings (`_str_alloc`, `_str_cat`, `_str_slice`, `_itoa`), byte buffers (`_embed_bytes`, `_bytes`), Windows command-line parsing (`_argv_init`), and `CreateFileA`/`ReadFile`/`WriteFile` I/O. Both `stage0` and `src/` share the exact same `runtime/` files; `src/codegen.yi` embeds them into the compiled `yi.exe` binary so the compiler is completely self-contained.
 
 ## Determinism contract
 

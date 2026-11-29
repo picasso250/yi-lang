@@ -1,5 +1,6 @@
-; ── _extend_u8: append src u8[] bytes into dst u8[] ──
-; rcx = &dst array, rdx = &src array
+; ── _extend_u8: append bytes from a read-only byte span { data, len } into dst u8[] ──
+; rcx = &dst (u8[] { data, len, cap }), rdx = &src (u8[] or str { data, len })
+; Preserves self-extension (dst == src) by snapshotting src.data and src.len before reserving.
 ; returns: rax = 0
 _extend_u8:
     push rbp

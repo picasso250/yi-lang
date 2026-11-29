@@ -136,7 +136,7 @@ fun main(): void {
 | `read_file(path: str): u8[]` | Reads a whole file into `u8[]`, or returns an empty array on failure |
 | `write_file(path: str, data: u8[]): i64` | Writes all bytes and returns `data.len`, or `-1` on failure |
 | `push(a: T[], x: T): void` | Appends an element to a dynamic array |
-| `extend(dst: u8[], src: u8[]): void` | Appends all bytes from `src` to `dst` (supports self-extension) |
+| `extend(dst: u8[], src: u8[] \| str): void` | Appends all bytes from `src` (`u8[]` or `str`, excluding a string's trailing NUL) to `dst`; supports self-extension |
 | `embed("path"): u8[]` | Embeds raw file bytes at compile time; returns a fresh mutable `u8[]` at runtime |
 
 Relative paths in `embed("...")` resolve relative to the `.yi` file containing the call. Missing files are compile errors.

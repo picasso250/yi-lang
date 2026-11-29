@@ -78,6 +78,26 @@ def main():
             "write_file expects (str, u8[])",
             root / "invalid-write.asm",
         )
+        expect_codegen_rejected(
+            'fun main(): void {\nextend("dst", "src")\n}\n',
+            "extend expects (u8[], u8[] | str)",
+            root / "invalid-extend-dst-str.asm",
+        )
+        expect_codegen_rejected(
+            'fun main(): void {\nlet a = new i64[]\nextend(a, "src")\n}\n',
+            "extend expects (u8[], u8[] | str)",
+            root / "invalid-extend-dst-i64.asm",
+        )
+        expect_codegen_rejected(
+            'fun main(): void {\nlet a = new u8[]\nlet b = new i64[]\nextend(a, b)\n}\n',
+            "extend expects (u8[], u8[] | str)",
+            root / "invalid-extend-src-i64.asm",
+        )
+        expect_codegen_rejected(
+            'fun main(): void {\nlet a = new u8[]\nextend(a)\n}\n',
+            "extend expects (u8[], u8[] | str)",
+            root / "invalid-extend-arity.asm",
+        )
     print("stage-0 surface passed")
     return 0
 

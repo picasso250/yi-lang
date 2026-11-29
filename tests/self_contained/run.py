@@ -108,6 +108,20 @@ def main() -> int:
             print(f"  FAIL  missing embed was not rejected: {result.stdout} {result.stderr}")
             return 1
 
+        # Invalid extend() argument types and arity must be rejected.
+        bad_extends = (
+            ("bad_extend_dst_str.yi", 'fun main(): void {\n    extend("dst", "src")\n}\n'),
+            ("bad_extend_dst_i64.yi", 'fun main(): void {\n    let a = new i64[]\n    extend(a, "src")\n}\n'),
+            ("bad_extend_src_i64.yi", 'fun main(): void {\n    let a = new u8[]\n    let b = new i64[]\n    extend(a, b)\n}\n'),
+            ("bad_extend_arity.yi", 'fun main(): void {\n    let a = new u8[]\n    extend(a)\n}\n'),
+        )
+        for fname, src_text in bad_extends:
+            (source_dir / fname).write_text(src_text, encoding="utf-8")
+            result = compile_program(compiler, isolated, f"src/{fname}")
+            if result.returncode == 0 or "extend expects (u8[], u8[] | str)" not in result.stdout:
+                print(f"  FAIL  {fname} was not rejected: {result.stdout} {result.stderr}")
+                return 1
+
     print("  PASS  isolated compiler, in-memory asm, -o, --asm, and mutable embed()")
     return 0
 
